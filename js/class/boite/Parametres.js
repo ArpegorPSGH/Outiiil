@@ -39,6 +39,8 @@ Utils.register(class BoiteParametre extends Boite {
     */
     async afficher() {
         if (await super.afficher()) {
+            const vh = Math.max(document.documentElement.clientHeight || 0, window.innerHeight || 0);
+            $j("#o_boiteParametre").css("height", Math.min(450, Math.floor(vh * 0.6)) + "px");
             $j("#o_tabsParametre").tabs({ activate: (e, ui) => { this.css(); } }).removeClass("ui-widget");
             if (!monProfilUtilisateur.parametre["cleTraceur"].valeur) $j("#o_tabsParametre").tabs("disable", 3);
             this.#parametreStyle().#parametreUtilitaire().#parametreGeneral().#parametreTraceur().css().event();

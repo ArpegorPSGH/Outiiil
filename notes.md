@@ -1,2 +1,1 @@
-- Rendre toutes les boites redimensionables par défaut via une configuration globale
-- Voir à créer une pipeline de tests automatisés et l'insérer dans la doc (création + run des tests en mode dev et pre-prod)
+- Intégrer les skills de mattpockoc dans Aperant

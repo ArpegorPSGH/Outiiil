@@ -31,7 +31,7 @@ Utils.register(class BoiteDocumentation extends Boite {
         const content = `<div id="o_tabsDoc" class="o_tabs">
             <ul class="o_docTabsNav"></ul>
         </div>`;
-        super("o_boiteDocumentation", "Documentation", content);
+        super("o_boiteDocumentation", "Documentation", content, { minWidth: 450, minHeight: 300 });
         /**
          * Liste des documents {file, title} issue de version.json (cache).
          * @type {?Array}
@@ -78,7 +78,6 @@ Utils.register(class BoiteDocumentation extends Boite {
             });
 
             await this.#loadList();
-            this.#initResizable();
         }
         await this.css().event();
         return this;
@@ -95,10 +94,6 @@ Utils.register(class BoiteDocumentation extends Boite {
         const couleur2 = monProfilUtilisateur.parametre["couleur2"].valeur;
         const couleur1 = monProfilUtilisateur.parametre["couleur1"].valeur;
 
-        $j("#o_boiteDocumentation .o_tabs .ui-widget-header .ui-tabs-anchor").css({
-            "background-color": couleur2,
-            "color": couleurTexte
-        });
         $j("#o_boiteDocumentation .o_docToc").css({
             "background-color": couleur1,
             "color": couleurTexte
@@ -289,81 +284,12 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Initialise le redimensionnement multi-directionnel de la boîte sur ses 4 bords
-     * et 4 angles, modifiant la forme du curseur de la souris (flèches).
+     * Callback déclenché lors du redimensionnement de la boîte pour réajuster le plan.
      *
-     * @method #initResizable
-     * @private
+     * @method onResize
      */
-    #initResizable() {
-        const $box = $j("#o_boiteDocumentation");
-        if ($box.find(".o_resizer").length) return;
-
-        const directions = ["n", "s", "e", "w", "nw", "ne", "se", "sw"];
-        directions.forEach((dir) => {
-            $box.append('<div class="o_resizer o_resizer_' + dir + '" data-dir="' + dir + '"></div>');
-        });
-
-        let activeDir = null;
-        let startX, startY, startW, startH, startTop, startLeft;
-
-        $box.on("mousedown", ".o_resizer", (e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            activeDir = $j(e.currentTarget).data("dir");
-
-            const box = $box[0];
-            startX = e.clientX;
-            startY = e.clientY;
-            startW = box.offsetWidth;
-            startH = box.offsetHeight;
-            startTop = box.offsetTop;
-            startLeft = box.offsetLeft;
-
-            const minW = 450;
-            const minH = 300;
-
-            const onMove = (ev) => {
-                if (!activeDir) return;
-                const dx = ev.clientX - startX;
-                const dy = ev.clientY - startY;
-                let newW = startW;
-                let newH = startH;
-                let newTop = startTop;
-                let newLeft = startLeft;
-
-                if (activeDir.indexOf("e") !== -1) {
-                    newW = Math.max(minW, startW + dx);
-                }
-                if (activeDir.indexOf("s") !== -1) {
-                    newH = Math.max(minH, startH + dy);
-                }
-                if (activeDir.indexOf("w") !== -1) {
-                    newW = Math.max(minW, startW - dx);
-                    newLeft = startLeft + (startW - newW);
-                }
-                if (activeDir.indexOf("n") !== -1) {
-                    newH = Math.max(minH, startH - dy);
-                    newTop = startTop + (startH - newH);
-                }
-
-                $box.css({
-                    width: newW + "px",
-                    height: newH + "px",
-                    top: newTop + "px",
-                    left: newLeft + "px"
-                });
-
-                this.#updateTocWidth();
-            };
-
-            const onUp = () => {
-                activeDir = null;
-                $j(document).off("mousemove", onMove).off("mouseup", onUp);
-            };
-
-            $j(document).on("mousemove", onMove).on("mouseup", onUp);
-        });
+    onResize() {
+        this.#updateTocWidth();
     }
 
     /**
