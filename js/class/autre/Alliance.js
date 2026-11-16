@@ -164,7 +164,7 @@ Utils.register(class Alliance {
     * @method getDescription
     */
     getDescription() {
-        return $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php?alliance=" + this._tag });
+        return $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php?alliance=" + this._tag });
     }
     /**
     *
@@ -280,7 +280,7 @@ Utils.register(class Alliance {
     static rechercher(elt) {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php",
             data: {
                 "requete": elt,
                 "recherche": 1,

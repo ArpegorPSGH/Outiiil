@@ -101,7 +101,7 @@ Utils.register(class Armee {
 	* @method getArmee
 	*/
 	getArmee() {
-		return $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/Armee.php" });
+		return $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Armee.php" });
 	}
 	/**
 	*
@@ -666,7 +666,7 @@ Utils.register(class Armee {
 			donnees["unite13"] = this.repartition[indice][12];
 			donnees["unite14"] = this.repartition[indice][7];
 			// Requete
-			$j.post("http://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php", donnees, (data) => {
+			$j.post("https://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php", donnees, (data) => {
 				if (data.indexOf("La chasse est lancée.") > -1)
 					$j("#o_simulationChasse tr:eq(" + (indice + 1) + ")").html(`<td class='green'>${indice + 1}</td><td colspan='14' class='green'>La chasse est lancée.</td>`);
 				else
@@ -879,7 +879,7 @@ Utils.register(class Armee {
 				donnees["unite13"] = this.repartition[indice][12];
 				donnees["unite14"] = this.repartition[indice][7];
 				// Requete
-				$j.post("http://" + Utils.serveur + ".fourmizzz.fr/ennemie.php?Attaquer=" + idCible, donnees, (data) => {
+				$j.post("https://" + Utils.serveur + ".fourmizzz.fr/ennemie.php?Attaquer=" + idCible, donnees, (data) => {
 					let res = $j("<div/>").append(data).find("center:last").text();
 					$j("#o_simulationFlood tr:eq(" + (indice + 2) + ")").addClass(res.indexOf("Vos troupes sont en marche") == -1 ? "red" : "green");
 					setTimeout(() => { this.envoyerFlood(idCible, ++indice, securite); }, 1000);

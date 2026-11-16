@@ -89,7 +89,7 @@ Utils.register(class GestionnaireSections {
             try {
                 const data = await $j.ajax({
                     type: "post",
-                    url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                    url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                     dataType: "text",
                     data: {
                         "xajax": "callGetForum",
@@ -119,7 +119,7 @@ Utils.register(class GestionnaireSections {
                 try {
                     const data = await $j.ajax({
                         type: "post",
-                        url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                        url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                         data: {
                             "xajax": "callZoneAdmin",
                             "xajaxargs[]": "",

@@ -59,7 +59,7 @@ Utils.register(class Joueur extends ObjetForum {
         }
 
         try {
-            const html = await $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/Membre.php?Pseudo=" + pseudo });
+            const html = await $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Membre.php?Pseudo=" + pseudo });
             return await this.chargerDonneesMembreDepuisPage(html);
         } catch (error) {
             console.error(`[Joueur] Erreur AJAX lors de la récupération du profil pour: ${pseudo}`, error);
@@ -222,7 +222,7 @@ Utils.register(class Joueur extends ObjetForum {
         try {
             const data = await $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Membres",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Membres",
                 dataType: "text",
                 data: {
                     "xajax": "membre",
@@ -276,7 +276,7 @@ Utils.register(class Joueur extends ObjetForum {
         try {
             const data = await $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Options",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Options",
                 dataType: "text",
                 data: {
                     "xajax": "getConfiguration",
@@ -528,7 +528,7 @@ Utils.register(class Joueur extends ObjetForum {
             // le chrono de la boîte, qui serait sinon décalé.
             if (!levels.every((elt) => elt == -1) && !this.#tacheExpiree('construction')) return true;
             try {
-                html = await $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/construction.php" });
+                html = await $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/construction.php" });
             } catch (error) {
                 console.error(`[Joueur] Erreur AJAX lors de la récupération des constructions.`, error);
                 return false;
@@ -592,7 +592,7 @@ Utils.register(class Joueur extends ObjetForum {
             // le chrono de la boîte, qui serait sinon décalé.
             if (!levels.every((elt) => elt == -1) && !this.#tacheExpiree('recherche')) return true;
             try {
-                html = await $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/laboratoire.php" });
+                html = await $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/laboratoire.php" });
             } catch (error) {
                 console.error(`[Joueur] Erreur AJAX lors de la récupération des recherches.`, error);
                 return false;
@@ -820,7 +820,7 @@ Utils.register(class Joueur extends ObjetForum {
     static rechercher(elt) {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/classementAlliance.php",
             data: {
                 "requete": elt,
                 "recherche": 1,

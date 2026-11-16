@@ -98,7 +98,7 @@ Utils.register(class Chat extends Page {
     * @private
     */
     #getMessage() {
-        return $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/appelAjax.php", data: "actualiserChat=" + ($j(".titre:first").text().includes("Alliance") ? "alliance" : "general") });
+        return $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/appelAjax.php", data: "actualiserChat=" + ($j(".titre:first").text().includes("Alliance") ? "alliance" : "general") });
     }
     /**
     * Ajoute la Couleur, options de chat.

@@ -21,7 +21,7 @@ Utils.register(class TraceurJoueur extends Traceur {
     #getClassement(numeroPage) {
         return $j.ajax({
             type: "get",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/classement2.php",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/classement2.php",
             data: {
                 "changer_classement": "ok",
                 "type_classement": "undefined",

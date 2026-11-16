@@ -85,7 +85,7 @@
         console.log('[Outiiil Main] Final version:', window.VERSION, 'isDevMode=' + isDevMode);
 
         // Modification du theme jquery humanity
-        $j("head").append("<link rel='stylesheet' href='http://code.jquery.com/ui/1.12.1/themes/humanity/jquery-ui.min.css'/>");
+        $j("head").append("<link rel='stylesheet' href='https://code.jquery.com/ui/1.12.1/themes/humanity/jquery-ui.min.css'/>");
         // Chargement du language francais
         numeral.locale("fr");
         moment.locale("fr");

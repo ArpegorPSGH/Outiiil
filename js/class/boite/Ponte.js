@@ -130,7 +130,7 @@ Utils.register(class BoitePonte extends Boite {
 			let correspondanceFzzz = new Array("", 1, 2, 3, 4, 5, 6, -1, 7, 8, 9, 10, -1, 11, 12);
 			if (nombre) {
 				// on recup un jeton
-				$j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/Reine.php" }).then((data) => {
+				$j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Reine.php" }).then((data) => {
 					let parsed = $j("<div/>").append(data);
 					securite = parsed.find("#t").attr("name") + "=" + parsed.find("#t").attr("value");
 					// on prepare et on lance la ponte
@@ -141,7 +141,7 @@ Utils.register(class BoitePonte extends Boite {
 					donnees["input_cout_nombre" + (unite ? correspondanceFzzz[unite] : "")] = nombre;
 					donnees["nombre_de_ponte"] = nombre;
 					donnees["" + securite.split("=")[0]] = securite.split("=")[1];
-					$j.post("http://" + Utils.serveur + ".fourmizzz.fr/Reine.php", donnees, (data) => {
+					$j.post("https://" + Utils.serveur + ".fourmizzz.fr/Reine.php", donnees, (data) => {
 						let parsed = $j('<div/>').append(data);
 						$j("#boiteInfo").fadeOut("slow").html(parsed.find("#boiteInfo").html()).fadeIn("slow");
 						if (Utils.comptePlus)

@@ -1,7 +1,8 @@
 {
     "docs": [
         "documentation/installation.md",
-        "documentation/utilisation.md"
+        "documentation/utilisation.md",
+        "documentation/fonctionnement.md"
     ],
     "css": [
         "css/outiiil.css",

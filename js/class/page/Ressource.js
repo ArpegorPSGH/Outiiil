@@ -129,7 +129,7 @@ Utils.register(class Ressource extends Page {
         $j("#o_chasseEnvoyer").click((e) => {
             if (this._armee.getSommeUnite()) {
                 let terrainChasse = $j("#o_chasseTDCRep").spinner("value"), nbChasse = $j("#o_chasseNbr").spinner("value"), intervalle = $j("#o_chasseInt").val() * 1000;
-                $j.ajax({ url: "http://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php" }).then((data) => {
+                $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php" }).then((data) => {
                     let parsed = $j("<div/>").append(data);
                     this._armee.envoyerChasse(terrainChasse, nbChasse, 0, intervalle, parsed.find("#t:last").attr("name") + "=" + parsed.find("#t:last").attr("value"));
                 });

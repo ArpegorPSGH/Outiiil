@@ -7,7 +7,7 @@ Utils.register(class AccesForum {
     static #creerSection(nomSection) {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "ajoutCategorie",
                 "xajaxargs[]": `<xjxquery><q>nom=${nomSection}</q></xjxquery>`,
@@ -47,7 +47,7 @@ Utils.register(class AccesForum {
     static modifierSection(id, nomSection, categorie = "cache") {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "renommerCategorie",
                 "xajaxargs[]": `<xjxquery><q>nom=${nomSection}&type=${categorie}&ID_cat=${id}&del=Supprimer</q></xjxquery>`,
@@ -68,7 +68,7 @@ Utils.register(class AccesForum {
         // console.time(timerName);
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "callGetForum",
                 "xajaxargs[]": id,
@@ -152,7 +152,7 @@ Utils.register(class AccesForum {
     static #creerSujet(id, nomSujet, contenu = " ", type = "normal") {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "envoiNouveauSujet",
                 "xajaxargs[]": `<xjxquery><q>cat=${id}&sujet=${nomSujet}&message=${encodeURIComponent(contenu)}&type=${type}&modifiable=envoyer&send=Envoyer&question=&reponse[]=&reponse[]=&reponse[]=</q></xjxquery>`,
@@ -218,7 +218,7 @@ Utils.register(class AccesForum {
     static async modifierSujet(idSujet, nomSujet, contenu = " ") {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "envoiEditTopic",
                 "xajaxargs[]": `<xjxquery><q>IDTopic=${idSujet}&sujet=${nomSujet}&message=${encodeURIComponent(contenu)}&modifiable=envoyer&send=Envoyer</q></xjxquery>`,
@@ -241,7 +241,7 @@ Utils.register(class AccesForum {
         // console.time(timerName);
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "callGetTopic",
                 "xajaxargs[]": id,
@@ -311,7 +311,7 @@ Utils.register(class AccesForum {
         try {
             $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                 data: {
                     "xajax": "deplacer",
                     "xajaxargs[]": [
@@ -339,7 +339,7 @@ Utils.register(class AccesForum {
         try {
             const data = await $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                 data: {
                     "xajax": "callSupprimer",
                     "xajaxargs[]": [
@@ -377,7 +377,7 @@ Utils.register(class AccesForum {
     static #envoyerMessage(idSujet, message) {
         return $j.ajax({
             type: "post",
-            url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+            url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
             data: {
                 "xajax": "envoiNouveauMessage",
                 "xajaxargs[]": `<xjxquery><q>topic=${idSujet}&message=${encodeURIComponent(message)}&send=Envoyer</q></xjxquery>`,
@@ -436,7 +436,7 @@ Utils.register(class AccesForum {
         try {
             $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                 data: {
                     "xajax": "envoiEditMessage",
                     "xajaxargs[]": `<xjxquery><q>IDMessage=${idMessage}&message=${encodeURIComponent(nouveauContenu)}&send=Envoyer</q></xjxquery>`,
@@ -460,7 +460,7 @@ Utils.register(class AccesForum {
         try {
             const data = await $j.ajax({
                 type: "post",
-                url: "http://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
+                url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?forum_menu",
                 data: {
                     "xajax": "callSupprimerMessage",
                     "xajaxargs[]": idMessage,
