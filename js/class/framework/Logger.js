@@ -788,9 +788,10 @@ Utils.register(class Logger {
             if (window.logger) logger.enregistrerLog("error", args);
             console._error.apply(console, args);
 
-            if (window.logger) {
+            if (window.logger && !Logger._isPostingLogs) {
                 // Remontée automatique des erreurs
                 try {
+                    Logger._isPostingLogs = true;
                     let errorObj = args.find(arg => arg instanceof Error);
                     if (!errorObj) {
                         const message = args.map(arg => {
@@ -817,6 +818,8 @@ Utils.register(class Logger {
                     if (console._error) {
                         console._error(`[${className}.surcharge] Erreur critique dans console.error surcharge:`, err);
                     }
+                } finally {
+                    Logger._isPostingLogs = false;
                 }
             }
         };

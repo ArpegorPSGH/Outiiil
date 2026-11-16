@@ -28,6 +28,7 @@ Ajuster divers affichages pour des raisons esthétiques.
 - Ajouter/déplacer le numéro de version quelque part où il est toujours visible (s'en servir comme vérification pour la mise à jour du socle)
 - Se remémorer l'onglet sélectionné et la position du slider des boites du dock d'une page à l'autre
 - Définir des paramètres de couleur pour les jauges
+- Page membres, recenser l'activité (actif, inactif 3 jours ou 10 jours) des joueurs extérieurs via Outiiil
 
 ## Plan d'Implémentation
 

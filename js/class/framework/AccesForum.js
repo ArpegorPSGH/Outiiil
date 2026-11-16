@@ -82,7 +82,7 @@ Utils.register(class AccesForum {
             if (error.statusText === "timeout") {
                 console.error(`[AccesForum] consulterSection échec pour ID: ${id}. Erreur: Timeout de la requête.`);
             } else {
-                console.error(`[AccesForum] consulterSection échec pour ID: ${id}. Erreur:`, error);
+                console.error(`[AccesForum] consulterSection échec pour ID: ${id}. Erreur (status: ${error?.status}, statusText: ${error?.statusText}):`, error);
             }
             // console.timeEnd(timerName);
             throw error; // Rejeter l'erreur pour qu'elle soit gérée par l'appelant
@@ -140,7 +140,7 @@ Utils.register(class AccesForum {
             return { sujets, titreSection };
 
         } catch (error) {
-            console.error(`[AccesForum][recupererSujetsSection] Erreur lors de la récupération des sujets de la section ${idSection}:`, error);
+            console.error(`[AccesForum][recupererSujetsSection] Erreur lors de la récupération des sujets de la section ${idSection} (status: ${error?.status}, statusText: ${error?.statusText}):`, error);
             throw error;
         }
     }

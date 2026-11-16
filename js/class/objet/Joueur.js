@@ -62,7 +62,7 @@ Utils.register(class Joueur extends ObjetForum {
             const html = await $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Membre.php?Pseudo=" + pseudo });
             return await this.chargerDonneesMembreDepuisPage(html);
         } catch (error) {
-            console.error(`[Joueur] Erreur AJAX lors de la récupération du profil pour: ${pseudo}`, error);
+            console.error(`[Joueur] Erreur AJAX lors de la récupération du profil pour: ${pseudo} (status: ${error?.status}, statusText: ${error?.statusText})`, error);
             return false;
         }
     }
