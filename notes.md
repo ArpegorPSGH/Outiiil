@@ -1,2 +1,3 @@
-- Utiliser la BDD Fourmizzz à la place de requête sur les pages de joueurs (éventuellement compléter par les éléments présents sur la page membres et conserver les joueurs externes en requêtes page si les données ne peuvent pas être actualisées à la minute/live)
+- Régler bug boucle logger saturant la stack 
+- Utiliser la BDD Fourmizzz à la place de requête sur les pages de joueurs (éventuellement compléter par les éléments présents sur la page membres et conserver les joueurs externes en requêtes page si les données ne peuvent pas être actualisées à la minute/live)(mettre à jour docs)
 - Intégrer les skills de mattpockoc dans Aperant

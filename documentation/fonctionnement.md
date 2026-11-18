@@ -1,14 +1,14 @@
-# Fonctionnement Global et Spécificités
+# Fonctionnement global et spécificités
 
 Ce document décrit l'architecture générale de l'extension, son cycle d'initialisation, son mécanisme de mise à jour, sa persistance sur le forum Fourmizzz ainsi que ses mécanismes de robustesse.
 
 ---
 
-## 1. Architecture à Deux Niveaux (Bootstrapper / Runtime)
+## 1. Architecture à deux niveaux (Bootstrapper / Runtime)
 
 Outiiil repose sur une architecture en **deux niveaux** permettant de déployer des mises à jour de la logique applicative sans réinstallation manuelle de l'extension.
 
-### 1.1 Le Socle Statique (Bootstrapper)
+### 1.1 Le socle statique (bootstrapper)
 
 Installé une seule fois via l'archive de release, il ne change que lors d'une release officielle :
 
@@ -21,7 +21,7 @@ Installé une seule fois via l'archive de release, il ne change que lors d'une r
 
 Le **`SOCLE_HASH`** est calculé au build (`scripts/lib/build_bundle.py`) à partir de `manifest.json`, `js/background.js` et `js/bridge.js` (après normalisation des versions, URLs, commentaires et espaces). Il permet de détecter une incompatibilité entre le socle installé chez l'utilisateur et un runtime distant.
 
-### 1.2 Le Runtime Dynamique
+### 1.2 Le runtime dynamique
 
 Généré par `scripts/lib/build_bundle.py` et déployé sur la branche `release` (GitHub Pages) :
 
@@ -34,7 +34,7 @@ Généré par `scripts/lib/build_bundle.py` et déployé sur la branche `release
 
 Le runtime est injecté dans les pages Fourmizzz via `chrome.userScripts.register()` avec `world: "MAIN"` et `runAt: "document_start"`. Il partage donc le contexte JavaScript de la page hôte.
 
-### 1.3 Communication Inter-Mondes (RPC)
+### 1.3 Communication inter-mondes (RPC)
 
 Le runtime s'exécutant dans le monde `MAIN`, il n'a pas accès directement aux APIs `chrome.*` :
 
@@ -46,10 +46,10 @@ postMessage(OUTIIIL_RPC_REQUEST) → chrome.runtime.sendMessage() → dispatchCh
 - `browserAPI.js` expose un proxy générique qui transforme tout appel `chrome.*` en requête RPC via `window.postMessage` (y compris les écouteurs d'événements `*.on*` corrélés par `cbId`, avec filtrage de sécurité côté background).
 - `bridge.js` relaie ces requêtes vers `background.js` et renvoie les réponses et événements au monde `MAIN`.
 
-### 1.4 Modes de Fonctionnement et Mise à Jour
+### 1.4 Modes de fonctionnement et mise à jour
 
 - **Mode Développement (`DEV_MODE = true` dans `background.js`) :**
-  - `background.js` lit `bundle_sources.json` et enregistre chaque fichier source individuellement via `chrome.userScripts.register()`.
+  - `background.js` lit `bundle_sources.json` et enregistre chaque fichier source individuellement via `chrome.userScripts.register()`, et se ré-enregistre à chaque navigation vers `fourmizzz.fr` (`tabs.onUpdated`).
   - Le CSS est concaténé à la volée depuis les fichiers locaux.
   - Aucun cache réseau : un simple rechargement (F5) recharge les sources locales.
 
@@ -61,18 +61,18 @@ postMessage(OUTIIIL_RPC_REQUEST) → chrome.runtime.sendMessage() → dispatchCh
        - Si un commit compatible existe, la cible de téléchargement est basculée vers ce commit (`raw.githubusercontent.com/...`) et `socleOutdated` est activé.
        - Si aucun commit compatible n'est trouvé, le user script est désenregistré, les onglets reçoivent une notification `blocked` et **aucun téléchargement n'est effectué**.
     3. **Comparaison de version et SHA-256 :** Si la version et le `sha256` distants correspondent déjà au cache local, aucun téléchargement n'a lieu (si `socleOutdated` est vrai, un toast `blocked` invite toutefois à mettre à jour le socle).
-    4. **Téléchargement et vérification d'intégrité :** Dans le cas contraire (mise à jour ou rollback serveur), `runtime.js`, `runtime.css` et les images sont téléchargés en parallèle, puis le hash **SHA-256** combiné est vérifié avant mise en cache dans `chrome.storage.local` et mise à jour du user script (`chrome.userScripts.update()`).
+    4. **Téléchargement et vérification d'intégrité :** Dans le cas contraire (mise à jour ou rollback serveur), `runtime.js`, `runtime.css` et les images sont téléchargés en parallèle, puis le hash **SHA-256** combiné est vérifié avant mise en cache dans `chrome.storage.local` et mise à jour du user script (`chrome.userScripts.update()`). En cas d'échec de vérification SHA-256, un fallback sur le runtime déjà en cache est tenté.
     5. **Rechargement sûr (`Transaction-safe reload`) :** `runtime_init.js` surveille l'état des transactions (`window.__outiiilTransactionActive` / événement `outiiil:transaction:end`) et ne déclenche `location.reload()` via `bridge.js` qu'une fois toutes les transactions terminées.
 
 ---
 
-## 2. Initialisation, Routage et Modèle Page
+## 2. Initialisation, routage et modèle page
 
 ### 2.1 Démarrage (`main.js`)
 
 Au chargement d'une page Fourmizzz, `js/main.js` attend la disponibilité du DOM et du runtime, vérifie que le joueur est connecté, initialise le framework global (`registreClasses`, `sectionsRequises`, caches) ainsi que les gestionnaires (`Logger`, `GestionnaireSections`, `GestionnaireVersions`, `GestionnaireDroits`), charge le profil utilisateur et les données du joueur courant, affiche les outils globaux (`Dock`, `BoiteComptePlus`, `BoiteRadar`, traceurs), puis lance le routage vers la page active via `new Page()` et `await page.init()`.
 
-### 2.2 Routage Polymorphe et Exécution des Fonctionnalités (`Page`)
+### 2.2 Routage polymorphe et exécution des fonctionnalités (`Page`)
 
 La classe `Page` agit comme une **fabrique polymorphe** :
 - Chaque sous-classe de `Page` (dans `js/class/page/`) déclare ses critères d'URL dans `static URIs` (chaîne contenue dans `href`, objet `{ href, search }`, ou tableau de critères).
@@ -84,7 +84,7 @@ La classe `Page` agit comme une **fabrique polymorphe** :
 
 ---
 
-## 3. Persistance sur le Forum Fourmizzz
+## 3. Persistance sur le forum Fourmizzz
 
 L'extension utilise le forum interne de l'alliance sur Fourmizzz comme système de stockage partagé entre membres.
 
@@ -101,12 +101,12 @@ Un `ObjetForum` (dans `js/class/objet/`) représente une entité persistée sous
 
 ### 3.2 `ParametreObjetForum` et `AttributObjet`
 
-- **`ParametreObjetForum` :** Donnée persistée sur le forum (`VERSION_LOGIQUE`, `FORMAT_HISTORY`, `stringRestriction`, `FORMAT_AFFICHAGE`). Les lectures/écritures passent par `ObjetForum.lire()` et `ObjetForum.ecrire()` qui assurent le verrouillage et la validation de type. Si la valeur est un tableau, `ObjetForum.afficher()` génère automatiquement un affichage multi-colonnes (`colspan` + une `<td>` par élément).
+- **`ParametreObjetForum` :** Donnée persistée sur le forum (`VERSION_LOGIQUE`, `FORMAT_HISTORY`, `STRING_RESTRICTION`, `FORMAT_AFFICHAGE`). Les lectures/écritures passent par `ObjetForum.lire()` et `ObjetForum.ecrire()` qui assurent le verrouillage et la validation de type. Si la valeur est un tableau, `ObjetForum.afficher()` génère automatiquement un affichage multi-colonnes (`colspan` + une `<td>` par élément).
 - **`AttributObjet` :** Donnée non persistée directement sur le forum (statique temporaire ou calculée via `calculerValeur(peutVoirDonneesRestreintes)`). Le framework intercepte les `ErreurRestriction` (retourne `'Restreint'`) et les résultats invalides (`NaN`, `null`, `undefined` → `'<i>Incalculable</i>'`).
 
 ---
 
-## 4. Gestion des Versions et Rétro-Compatibilité (`GestionnaireVersions`)
+## 4. Gestion des versions et rétro-compatibilité (`GestionnaireVersions`)
 
 Pour permettre à des membres d'alliance utilisant différentes versions de l'extension de coexister sans corrompre les données du forum, `GestionnaireVersions` maintient un registre centralisé dans la section cachée `"Versions Outiiil"` :
 
@@ -122,15 +122,15 @@ Pour permettre à des membres d'alliance utilisant différentes versions de l'ex
 
 ---
 
-## 5. Gestion des Droits et des Sections
+## 5. Gestion des droits et des sections
 
-### 5.1 Droits Outiiil et Permissions Fourmizzz (`GestionnaireDroits`)
+### 5.1 Droits Outiiil et permissions Fourmizzz (`GestionnaireDroits`)
 
 - Les permissions Fourmizzz du joueur courant sont extraites dans l'attribut `Droits Fourmizzz` de `Joueur` (8 clés standard, ex: `"Administrer l'alliance"`, `"Administrer le forum"`, `"Voir les forums cachés"`).
 - Chaque `FonctionnaliteAlliance` déclare `ABREVIATIONS_HISTORY` (pour l'identifier de façon unique), `NIVEAU_DROIT_OUTIIIL_REQUIS` (ex: `'R'`) et `NIVEAU_DROIT_FOURMIZZZ_REQUIS`. `verifierDroits()` valide que l'utilisateur possède au moins l'un des deux.
 - **Métaprogrammation :** Au démarrage, `GestionnaireDroits` parcourt `registreClasses.FonctionnaliteAlliance` et génère dynamiquement les classes `ParametreDroit_<Nom>` et `ObjetForumDroits` afin de gérer les droits de toutes les fonctionnalités sans configuration manuelle.
 
-### 5.2 Synchronisation des IDs de Section (`GestionnaireSections`)
+### 5.2 Synchronisation des IDs de section (`GestionnaireSections`)
 
 Pour que tous les membres (même sans droits d'administration) connaissent les IDs des sections :
 1. `GestionnaireSections` collecte les sections depuis `window.sectionsRequises` (avec leur visibilité théorique : `'caché'`, `'restreint'`, `'visible'`).
@@ -139,15 +139,15 @@ Pour que tous les membres (même sans droits d'administration) connaissent les I
 
 ---
 
-## 6. Robustesse, Concurrence et Transactions
+## 6. Robustesse, concurrence et transactions
 
-### 6.1 Verrous Asynchrones
+### 6.1 Verrous asynchrones
 
 - **Verrous globaux de gestionnaires :** `GestionnaireVersions`, `GestionnaireSections` et `Logger` utilisent chacun un verrou asynchrone (`#acquireLock` / `#releaseLock`) sérialisant les opérations critiques sur leurs sections/sujets respectifs.
 - **Verrous par `ObjetForum` :** Chaque instance dispose d'un verrou lecture/écriture (`#acquireReadLock` / `#acquireWriteLock`) permettant les lectures parallèles tout en rendant les écritures exclusives et prioritaires (`#writerWaiting`) lors des opérations de chargement, rafraîchissement, enregistrement, transfert ou suppression.
 - **Verrous par `ParametreObjetForum` :** Gèrent la concurrence fine : lectures parallèles entre elles, chargements parallèles entre eux mais exclusifs face aux lectures/écritures, et écritures exclusives prioritaires dans la file d'attente pour éviter la famine (*starvation*).
 
-### 6.2 Transactions Globales, Collisions et Rollback (`Transaction.js`)
+### 6.2 Transactions globales, collisions et rollback (`Transaction.js`)
 
 `FonctionnaliteAlliance.executerTransaction(callback)` exécute les écritures forum dans une transaction globale (`window.transaction`) :
 - **Protection pendant l'exécution :** Incrémente `Transaction.#nbEnCours` (publiant `window.__outiiilTransactionActive = true` pour différer tout rechargement de mise à jour) et bloque les clics de navigation, soumissions de formulaires et fermetures/rechargements d'onglet (`beforeunload`).
@@ -162,7 +162,7 @@ Pour que tous les membres (même sans droits d'administration) connaissent les I
      - **`COLLISION_INCOHERENT`** (réussite partielle) : l'état du forum est incohérent. `annuler()` est exécuté uniquement sur les opérations restantes non-collisionnées (recréation des suppressions en ordre inverse, annulation des transferts, restauration de `stringInitial` sur les modifications, suppression des créations en ordre inverse), suivi de `executerActionsApresAnnuler()` (ex. annulation en jeu des convois créés durant la transaction), puis rechargement après 5 secondes.
 - **En cas d'exception durant `callback()` :** `annuler()` et `executerActionsApresAnnuler()` sont déclenchés immédiatement, suivis d'un toast d'erreur et d'un rechargement après 3 secondes.
 
-### 6.3 Sécurisation des Actions (`$.fn.onActionSecurisee`)
+### 6.3 Sécurisation des actions (`$.fn.onActionSecurisee`)
 
 Pour les déclencheurs d'actions modifiant le forum, `ActionSecurisee.js` fournit le plugin `onActionSecurisee(evenement, fonctionnalite, callback)` :
 1. Intercepte l'événement et identifie automatiquement les `ObjetForum` utilisés par la fonctionnalité via une analyse AST (`acorn`) des appels à `chargerObjetsForum`.
@@ -172,8 +172,8 @@ Pour les déclencheurs d'actions modifiant le forum, `ActionSecurisee.js` fourni
 
 ---
 
-## 7. Outils Transverses : Journalisation, Traceurs et Documentation
+## 7. Outils transverses : journalisation, traceurs et documentation
 
 - **Journalisation (`Logger.js`) :** Enregistre et publie les journaux d'exécution sur le forum en cas d'erreur ou de signalement de bug (avec sérialisation incrémentale par références et suivi des promesses). En production, utilise `window.__OUTIIIL_SOURCES` pour remapper les stack traces du bundle `runtime.js` vers les fichiers source d'origine.
 - **Traceurs (`TraceurJoueur`, `TraceurAlliance`) :** S'exécutent en tâche de fond selon les paramètres de `ProfilUtilisateur` pour relever périodiquement l'évolution des joueurs et alliances.
-- **Documentation dynamique (`BoiteDocumentation`) :** Contourne les restrictions CSP/CORS du monde `MAIN` en chargeant la documentation Markdown depuis `window.OUTIIIL_DOC_MANIFEST` / `window.OUTIIIL_DOC_TEXTS` (embarqués dans `runtime.js` en production) ou via RPC vers `background.js` (`GET_DOC_LIST` / `GET_DOC` via `chrome.runtime.getURL()`) en développement.
+- **Documentation dynamique (`BoiteDocumentation`) :** Contourne les restrictions CSP/CORS du monde `MAIN` en s'appuyant sur l'attribut `data-outiiil-dev-mode` pour charger la documentation Markdown depuis `window.OUTIIIL_DOC_MANIFEST` / `window.OUTIIIL_DOC_TEXTS` (embarqués dans `runtime.js` en production) ou via RPC vers `background.js` (`GET_DOC_LIST` / `GET_DOC` via `chrome.runtime.getURL()`) en développement.

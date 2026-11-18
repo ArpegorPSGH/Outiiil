@@ -7,9 +7,9 @@ Créer une documentation utilisateur et développeur.
 - [x] Instructions installation utilisateur et développeur et mise à jour du socle (préciser suppression ancien socle et désactiver/réactiver autorisation scripts utilisateurs)
 - [x] Intégration des instructions à l'extension (boîte dock + bouton toast "Instructions" + bundle markdown inline dans runtime.js/version.json)
 - [x] Instructions utilisation (les rendre disponibles dans l'extension)
-- [ ] Documentation de fonctionnement global de l'extension et spécificités (décrit dans les notes de documentation)
-- [ ] Instructions d'ajout de pages/fonctionnalités alliance et locales/objets/paramètres/attributs/sections, modification de format, vérification de robustesse et de bonnes pratiques pour étendre l'extension (et plus généralement de tout ce qui en relève décrit dans les notes de documentation)(ajouter maintien de toutes les instructions et documentation du dossier de documentation, et une description + signature de toutes les fonctions pour la génération automatique de la documentation)
-- [ ] Créer les signatures et descriptions de fonctions manquantes
+- [x] Documentation de fonctionnement global de l'extension et spécificités (décrit dans les notes de documentation)
+- [x] Instructions d'ajout de pages/fonctionnalités alliance et locales/objets/paramètres/attributs/sections, modification de format, version logique, liste des paramètres, vérification de robustesse et de bonnes pratiques pour étendre l'extension (et plus généralement de tout ce qui en relève décrit dans les notes de documentation)(ajouter maintien de toutes les instructions et documentation du dossier de documentation)
+- [ ] Créer les signatures et descriptions des fonctions et variables manquantes (ajouter instructions description + signature de toutes les fonctions et variables pour la génération automatique de la documentation)
 - [ ] Commenter le code de façon extensive
 - [ ] Instructions de comment effectuer les tests (notamment sections de test) en mode dev, puis pré-déploiement et comment effectuer une release dans les instructions pour les développeurs
 - [ ] Renvoyer vers le dossier de documentation et d'instructions dans le AGENTS.md pour que l'IA aie une vue gobale des infos liées au projet et forcer leur prise en compte. Préciser que sauf demande/autorisation expresse de l'utilisateur, il ne doit pas lancer de release.
