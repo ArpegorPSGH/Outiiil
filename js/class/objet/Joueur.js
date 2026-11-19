@@ -357,7 +357,6 @@ Utils.register(class Joueur extends ObjetForum {
      * @returns {Promise<Boolean>} Vrai si le recensement a été effectué et enregistré avec succès.
      */
     async effectuerRecensement() {
-        await this._acquireReadLock(); // Verrouiller l'objet Joueur pendant le recensement
 
         try {
             // 1. Charger les données du joueur (assure que les ressources/constructions/recherches/unités sont à jour)
@@ -420,8 +419,6 @@ Utils.register(class Joueur extends ObjetForum {
         } catch (error) {
             console.error(`[Joueur] Erreur lors de l'exécution du recensement pour ${await this.lire('Pseudo')}:`, error);
             throw error;
-        } finally {
-            this._releaseReadLock(); // Libérer le verrou
         }
     }
 

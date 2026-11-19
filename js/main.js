@@ -13,6 +13,51 @@
     var $j = window.jQuery;
     window.$j = $j;
 
+    function getRandomAjaxDelay() {
+        const u1 = Math.random() || 1e-10;
+        const u2 = Math.random();
+        const z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+        const delay = Math.exp(Math.log(AJAX_DELAY_MEDIAN_MS) + AJAX_DELAY_SIGMA * z);
+        return Math.min(AJAX_DELAY_MAX_MS, Math.max(AJAX_DELAY_MIN_MS, Math.round(delay)));
+    }
+
+    const originalAjax = $j.ajax.bind($j);
+    $j.ajax = function (url, options) {
+        let settings = typeof url === "object" ? $j.extend({}, url) : $j.extend({}, options, { url });
+        const userSuccess = settings.success;
+        const userError = settings.error;
+        const userComplete = settings.complete;
+        delete settings.success;
+        delete settings.error;
+        delete settings.complete;
+
+        const deferred = $j.Deferred();
+
+        function executeAttempt(attempt, delay) {
+            setTimeout(() => {
+                originalAjax(settings)
+                    .done((data, textStatus, jqXHR) => {
+                        if (userSuccess) userSuccess.call(settings.context || settings, data, textStatus, jqXHR);
+                        if (userComplete) userComplete.call(settings.context || settings, jqXHR, textStatus);
+                        deferred.resolveWith(settings.context || settings, [data, textStatus, jqXHR]);
+                    })
+                    .fail((jqXHR, textStatus, errorThrown) => {
+                        if (attempt < AJAX_MAX_RETRIES) {
+                            const retryDelay = AJAX_RETRY_BASE_DELAY_MS * Math.pow(2, attempt) + getRandomAjaxDelay();
+                            executeAttempt(attempt + 1, retryDelay);
+                        } else {
+                            if (userError) userError.call(settings.context || settings, jqXHR, textStatus, errorThrown);
+                            if (userComplete) userComplete.call(settings.context || settings, jqXHR, textStatus);
+                            deferred.rejectWith(settings.context || settings, [jqXHR, textStatus, errorThrown]);
+                        }
+                    });
+            }, delay);
+        }
+
+        executeAttempt(0, getRandomAjaxDelay());
+        return deferred.promise();
+    };
+
     // Ensure the DOM is ready before running game logic
     // In userScript world: MAIN, the script runs at document_start before DOM is ready
     function domReady() {

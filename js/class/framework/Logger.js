@@ -265,9 +265,19 @@ Utils.register(class Logger {
 
         const estPromise = val instanceof Promise || Object.prototype.toString.call(val) === "[object Promise]" || (val && typeof val === "object" && typeof val.then === "function");
         if (estPromise) {
+            const name = (val.constructor && val.constructor.name) ? val.constructor.name : "Promise";
+            const instanceId = this.#assurerInstanceId(val);
+            const idStr = instanceId !== undefined ? ` (ID: ${instanceId})` : "";
+
+            if (pile.has(val)) {
+                return `[Circular: ${name}${idStr}]`;
+            }
+            if (profondeur >= LOGGER_PROFONDEUR_MAX) {
+                return `[${name}${idStr}]`;
+            }
+
             this.#suivrePromise(val);
             const info = this.promiseStates.get(val) || { state: "pending", value: undefined, reason: undefined };
-            const name = (val.constructor && val.constructor.name) ? val.constructor.name : "Promise";
 
             const res = {
                 state: info.state
@@ -276,17 +286,21 @@ Utils.register(class Logger {
             const estDansExtension = this.#estObjetBase(val) || this.#estClasseExtension(val);
             const doitLimiterSousObjets = parentHorsExtension || !estDansExtension;
 
-            if (info.state === "fulfilled") {
-                const s = this.#traiterElementSerialise(info.value, pile, doitLimiterSousObjets, profondeur + 1);
-                res.value = s !== undefined ? s : undefined;
-            } else if (info.state === "rejected") {
-                const s = this.#traiterElementSerialise(info.reason, pile, doitLimiterSousObjets, profondeur + 1);
-                res.reason = s !== undefined ? s : undefined;
-            } else {
-                res.value = undefined;
+            pile.add(val);
+            try {
+                if (info.state === "fulfilled") {
+                    const s = this.#traiterElementSerialise(info.value, pile, doitLimiterSousObjets, profondeur + 1);
+                    res.value = s !== undefined ? s : undefined;
+                } else if (info.state === "rejected") {
+                    const s = this.#traiterElementSerialise(info.reason, pile, doitLimiterSousObjets, profondeur + 1);
+                    res.reason = s !== undefined ? s : undefined;
+                } else {
+                    res.value = undefined;
+                }
+            } finally {
+                pile.delete(val);
             }
 
-            const instanceId = this.#assurerInstanceId(val);
             if (instanceId !== undefined) {
                 this.#setMeta(res, { class: name, id: instanceId });
             }

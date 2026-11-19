@@ -217,20 +217,20 @@ const MOIS_FR = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet
 const MOIS_RAC_FR = ['Janv.', 'Févr.', 'Mars', 'Avril', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.'];
 const JOUR_FR = ['Dimanche', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 const DATEPICKER_OPTION = {
-      closeText: 'Fermer',
-      prevText: 'Précédent',
-      nextText: 'Suivant',
-      currentText: 'Aujourd\'hui',
-      monthNames: MOIS_FR,
-      monthNamesShort: MOIS_RAC_FR,
-      dayNames: JOUR_FR,
-      dayNamesShort: ['Dim.', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.'],
-      dayNamesMin: ['D', 'L', 'M', 'M', 'J', 'V', 'S'],
-      weekHeader: 'Sem.',
-      dateFormat: 'dd-mm-yy',
-      firstDay: '1',
-      changeYear: true,
-      changeMonth: true
+    closeText: 'Fermer',
+    prevText: 'Précédent',
+    nextText: 'Suivant',
+    currentText: 'Aujourd\'hui',
+    monthNames: MOIS_FR,
+    monthNamesShort: MOIS_RAC_FR,
+    dayNames: JOUR_FR,
+    dayNamesShort: ['Dim.', 'Lun.', 'Mar.', 'Mer.', 'Jeu.', 'Ven.', 'Sam.'],
+    dayNamesMin: ['D', 'L', 'M', 'M', 'J', 'V', 'S'],
+    weekHeader: 'Sem.',
+    dateFormat: 'dd-mm-yy',
+    firstDay: '1',
+    changeYear: true,
+    changeMonth: true
 };
 
 // Formats globaux par défaut de l'extension
@@ -254,3 +254,11 @@ const LOGGER_PROFONDEUR_MAX = 5;
 
 // Longueur maximale d'un string posté par le logger
 const MAX_STR_LEN = 1000;
+
+// Paramètres du délai aléatoire des requêtes serveur (loi log-normale) et des retries
+const AJAX_DELAY_MEDIAN_MS = 10;
+const AJAX_DELAY_SIGMA = 1;
+const AJAX_DELAY_MIN_MS = 1;
+const AJAX_DELAY_MAX_MS = 100;
+const AJAX_MAX_RETRIES = 3;
+const AJAX_RETRY_BASE_DELAY_MS = 100;
