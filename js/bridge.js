@@ -171,6 +171,98 @@
             return;
         }
 
+        if (data.type === 'GET_EXPORT') {
+            chrome.runtime.sendMessage({
+                type: 'GET_EXPORT',
+                typeExport: data.typeExport || data.exportType,
+                versions: data.versions,
+                entrees: data.entrees,
+                baseUrl: data.baseUrl
+            }).then(function (response) {
+                if (!response || !response.ok) {
+                    console.warn('[Outiiil Bridge] GET_EXPORT failed or empty response:', {
+                        exportType: data.exportType,
+                        hasResponse: !!response,
+                        ok: response ? response.ok : undefined,
+                        error: response ? response.error : undefined
+                    });
+                }
+                window.postMessage({
+                    type: 'GET_EXPORT_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: !!(response && response.ok),
+                    data: response && response.ok ? response.data : null,
+                    error: response && !response.ok ? response.error : undefined
+                }, ORIGIN);
+            }).catch(function (e) {
+                console.warn('[Outiiil Bridge] GET_EXPORT sendMessage rejected:', e);
+                window.postMessage({
+                    type: 'GET_EXPORT_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: false,
+                    data: null,
+                    error: e && e.message ? e.message : String(e)
+                }, ORIGIN);
+            });
+            return;
+        }
+
+        if (data.type === 'GET_EXPORT_VERSION') {
+            chrome.runtime.sendMessage({
+                type: 'GET_EXPORT_VERSION',
+                exportType: data.exportType,
+                version: data.version,
+                baseUrl: data.baseUrl
+            }).then(function (response) {
+                window.postMessage({
+                    type: 'GET_EXPORT_VERSION_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: !!(response && response.ok),
+                    data: response && response.ok ? response.data : null,
+                    error: response && !response.ok ? response.error : undefined
+                }, ORIGIN);
+            }).catch(function (e) {
+                window.postMessage({
+                    type: 'GET_EXPORT_VERSION_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: false,
+                    data: null,
+                    error: e && e.message ? e.message : String(e)
+                }, ORIGIN);
+            });
+            return;
+        }
+
+        if (data.type === 'GET_EXPORT_VERSIONS') {
+            chrome.runtime.sendMessage({
+                type: 'GET_EXPORT_VERSIONS',
+                baseUrl: data.baseUrl
+            }).then(function (response) {
+                window.postMessage({
+                    type: 'GET_EXPORT_VERSIONS_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: !!(response && response.ok),
+                    versions: response && response.ok ? response.versions : null,
+                    error: response && !response.ok ? response.error : undefined
+                }, ORIGIN);
+            }).catch(function (e) {
+                window.postMessage({
+                    type: 'GET_EXPORT_VERSIONS_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: false,
+                    versions: null,
+                    error: e && e.message ? e.message : String(e)
+                }, ORIGIN);
+            });
+            return;
+        }
+
         if (data.type !== REQUEST_TYPE) return;
 
         // Forward the RPC call to the background service worker

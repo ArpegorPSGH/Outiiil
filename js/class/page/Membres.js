@@ -140,23 +140,40 @@ Utils.register(class Membres extends Page {
         const joueursDansDOM = {};
 
         const pseudoColIndex = this.getColonneIndex('Pseudo');
+        const tagAllianceColIndex = this.getColonneIndex('Tag Alliance');
+        const rangColIndex = this.getColonneIndex('Rang');
+        const gradeColIndex = this.getColonneIndex('Grade');
+        const terrainColIndex = this.getColonneIndex('Terrain de Chasse');
+        const technologieColIndex = this.getColonneIndex('Technologie');
+        const fourmiliereColIndex = this.getColonneIndex('Fourmilière');
         const etatColIndex = this.getColonneIndex('État');
 
         const promises = $j("#tabMembresAlliance tbody tr").map(async (i, elt) => {
-            const pseudo = $j(elt).find(`td:eq(${pseudoColIndex})`).text().trim().split(' ')[0];
-            const etatImage = $j(elt).find(`td:eq(${etatColIndex}) img`).attr('src');
+            const row = $j(elt);
+            const pseudo = row.find(`td:eq(${pseudoColIndex})`).text().trim().split(' ')[0];
 
             // Créer une instance de Joueur ou mettre à jour une existante
             let joueur = this._alliance.joueurs[pseudo];
             if (!joueur && pseudo.length > 0) {
-                joueur = new Joueur(this, {
-                    donneesInitiales: {
-                        'Pseudo': pseudo,
-                        'Activité': etatImage || '' // Ajouter la pastille d'état aux données initiales
-                    }
-                });
-                await joueur.completerRafraichissement();
+                const donneesInitiales = {
+                    'Pseudo': pseudo,
+                    'Rang': row.find(`td:eq(${rangColIndex})`).text().trim(),
+                    'Terrain de Chasse': numeral(row.find(`td:eq(${terrainColIndex})`).text()).value(),
+                    'Technologie': numeral(row.find(`td:eq(${technologieColIndex})`).text()).value(),
+                    'Fourmilière': numeral(row.find(`td:eq(${fourmiliereColIndex})`).text()).value(),
+                    'Activité': row.find(`td:eq(${etatColIndex}) img`).attr('src') || '',
+                    'Colonisé': row.find(`td:eq(${etatColIndex + 1}) img`).length > 0 || false
+                }
+                if (tagAllianceColIndex !== -1) {
+                    donneesInitiales['Tag Alliance'] = row.find(`td:eq(${tagAllianceColIndex})`).text().trim();
+                }
+                if (gradeColIndex !== -1) {
+                    donneesInitiales['Grade'] = row.find(`td:eq(${gradeColIndex})`).text().trim();
+                }
+
+                joueur = new Joueur(this, { donneesInitiales });
             }
+            await joueur.completerRafraichissement();
 
             if (joueur) {
                 joueursDansDOM[pseudo] = joueur;

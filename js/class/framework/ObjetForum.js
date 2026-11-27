@@ -151,6 +151,21 @@ Utils.register(class ObjetForum {
     objetParent = null;
 
     /**
+     * Ensemble des instances DonneeValidable (paramètres et attributs) dont la valeur
+     * a été explicitement fournie à la création de l'instance.
+     * @type {Set<DonneeValidable>}
+     */
+    donneesInitiales = new Set();
+
+    /**
+     * Profondeur d'imbrication des opérations de chargement automatique.
+     * Lorsqu'elle est supérieure à 0, `ecrire()` n'écrase pas les données fournies à la création.
+     * @type {Number}
+     * @private
+     */
+    #profondeurChargementAuto = 0;
+
+    /**
   * Indique si l'objet a été modifié depuis son dernier chargement/enregistrement.
   * C'est un getter qui retourne le OU logique des estModifie des paramètres de la dernière version de l'objet.
   * @type {Boolean}
@@ -237,6 +252,12 @@ Utils.register(class ObjetForum {
 
         // 6. Initialiser les IDs de section à partir de la configuration statique
         this.actualiserIdsSection();
+
+        // 7. Enrober automatiquement completerRafraichissement() afin que
+        // les données fournies à la création ne soient jamais écrasées.
+        const completerOriginal = this.completerRafraichissement;
+        this.completerRafraichissement = (...args) =>
+            this._sansEcraserDonneesInitiales(() => completerOriginal.apply(this, args));
     }
 
     /**
@@ -278,10 +299,32 @@ Utils.register(class ObjetForum {
                     // Si un setter public existe (ex: 'etat'), l'utiliser
                     this[cle] = donneesInitiales[cle];
                 } else {
+                    const valeur = donneesInitiales[cle];
+                    if (valeur !== null && valeur !== undefined) {
+                        const donnee = this.#resoudreDonnee(cle);
+                        if (donnee) {
+                            this.donneesInitiales.add(donnee);
+                        }
+                    }
                     // Déléguer à ecrire() qui gère paramètres et attributs uniformément
-                    this.ecrire(cle, donneesInitiales[cle]);
+                    this.ecrire(cle, valeur);
                 }
             }
+        }
+    }
+
+    /**
+     * Exécute une opération de chargement automatique sans écraser les données fournies à la création.
+     * @param {Function} callback - La fonction asynchrone à exécuter.
+     * @returns {Promise<*>} Le résultat du callback.
+     * @protected
+     */
+    async _sansEcraserDonneesInitiales(callback) {
+        this.#profondeurChargementAuto++;
+        try {
+            return await callback();
+        } finally {
+            this.#profondeurChargementAuto--;
         }
     }
 
@@ -390,7 +433,7 @@ Utils.register(class ObjetForum {
                     if (!msg) {
                         console.error(`[${this.constructor.name}] Message ID ${this.idMessage} non trouvé dans le sujet parent.`);
                     } else {
-                        rafraichissementReussi = await this.chargerDepuisString(msg.contenu);
+                        rafraichissementReussi = await this._sansEcraserDonneesInitiales(() => this.chargerDepuisString(msg.contenu));
                     }
                 }
             } else {
@@ -401,24 +444,26 @@ Utils.register(class ObjetForum {
                     if (titreLu === null) {
                         console.error(`[${this.constructor.name}] Le sujet ID ${this.idSujet} n'a pas pu être lu ou n'existe pas.`);
                     } else {
-                        if (!await this.chargerDepuisString(titreLu)) {
-                            console.error(`[${this.constructor.name}] Échec du chargement des paramètres depuis le titre pour le sujet ID ${this.idSujet}.`);
-                        } else {
-                            let erreurContenu = false;
-                            if (chargerContenus) {
-                                if (!await this.chargerObjetForumsContenus(messagesLu)) {
-                                    console.error(`[${this.constructor.name}] Échec du chargement des objets contenus pour le sujet ID ${this.idSujet}.`);
-                                    erreurContenu = true;
+                        await this._sansEcraserDonneesInitiales(async () => {
+                            if (!await this.chargerDepuisString(titreLu)) {
+                                console.error(`[${this.constructor.name}] Échec du chargement des paramètres depuis le titre pour le sujet ID ${this.idSujet}.`);
+                            } else {
+                                let erreurContenu = false;
+                                if (chargerContenus) {
+                                    if (!await this.chargerObjetForumsContenus(messagesLu)) {
+                                        console.error(`[${this.constructor.name}] Échec du chargement des objets contenus pour le sujet ID ${this.idSujet}.`);
+                                        erreurContenu = true;
+                                    }
+                                }
+                                if (!erreurContenu) {
+                                    if (!await this.completerRafraichissement()) {
+                                        console.error(`[${this.constructor.name}] Le complément de rafraîchissement a échoué pour le sujet ID ${this.idSujet}.`);
+                                    } else {
+                                        rafraichissementReussi = true;
+                                    }
                                 }
                             }
-                            if (!erreurContenu) {
-                                if (!await this.completerRafraichissement()) {
-                                    console.error(`[${this.constructor.name}] Le complément de rafraîchissement a échoué pour le sujet ID ${this.idSujet}.`);
-                                } else {
-                                    rafraichissementReussi = true;
-                                }
-                            }
-                        }
+                        });
                     }
                 }
             }
@@ -569,7 +614,7 @@ Utils.register(class ObjetForum {
         try {
             // 1. Chargement des Paramètres Propres
             for (const parametre of this.parametres) {
-                await parametre.chargerDepuisString(contenu);
+                await parametre.chargerDepuisString(contenu, true);
             }
 
             // Vérifier si des paramètres ont été chargés avec succès
@@ -976,13 +1021,19 @@ Utils.register(class ObjetForum {
      *
      * @param {string|Object} noms - Nom unique ou objet {nom: valeur}.
      * @param {*} [valeur] - Valeur si noms est un string.
+     * @param {boolean} [ecraserInitiales=true] - Si false (ou lors d'un chargement automatique), ne modifie pas les données fournies à la création.
      * @returns {Promise<boolean|Object>} Résultat ou dictionnaire de résultats.
      */
-    async ecrire(noms, valeur) {
+    async ecrire(noms, valeur, ecraserInitiales = true) {
+        const doitRespecterInitiales = !ecraserInitiales || this.#profondeurChargementAuto > 0;
+
         // --- Mode unitaire ---
         if (typeof noms === 'string') {
             const donnee = this.#resoudreDonnee(noms);
             if (!donnee) return false;
+            if (doitRespecterInitiales && this.donneesInitiales.has(donnee)) {
+                return true;
+            }
             return await donnee.ecrire(valeur);
         }
 
@@ -991,7 +1042,11 @@ Utils.register(class ObjetForum {
         for (const nom in noms) {
             const donnee = this.#resoudreDonnee(nom);
             if (donnee) {
-                resultats[nom] = await donnee.ecrire(noms[nom]);
+                if (doitRespecterInitiales && this.donneesInitiales.has(donnee)) {
+                    resultats[nom] = true;
+                } else {
+                    resultats[nom] = await donnee.ecrire(noms[nom]);
+                }
             } else {
                 resultats[nom] = false;
             }

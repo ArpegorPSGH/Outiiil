@@ -97,6 +97,12 @@ Un `ObjetForum` (dans `js/class/objet/`) représente une entité persistée sous
 - `ATTRIBUTS_OBJET` : Liste des classes `AttributObjet` associées.
 - `classeObjetsForumContenus` : Classe des sous-objets contenus, chargés paresseusement via `objetsForumContenus` uniquement lorsque nécessaire.
 - `SEPARATEUR_PARAMETRES` : Chaîne séparant les paramètres lors de la sérialisation (`' '` par défaut).
+- **Priorité des `donneesInitiales` :** Les valeurs de paramètres et d'attributs passées à la création de l'instance via `options.donneesInitiales` sont mémorisées par `ObjetForum` et ne sont pas écrasées par les chargements automatiques (`chargerDepuisString()`, `rafraichir()`, `completerRafraichissement()`).
+
+### 3.3 Récupération des données `Joueur` (Exports publics vs Page)
+
+- **Mode par défaut (`utiliserExport = true`) :** Pour les joueurs autres que le joueur courant, `Joueur.chargerDonneesMembre()` interroge l'API des exports publics Fourmizzz (`/api/exports/players/`, en respectant le protocole HTTPS du serveur). L'export est mis en cache en mémoire pendant 1 heure (avec vérification de version via `/api/exports/` au-delà et déduplication des requêtes concurrentes).
+- **Mode requête page (`utiliserExport = false`) :** Utilisé systématiquement pour le joueur courant, ainsi que lorsque `{ utiliserExport: false }` est passé à la création. Les données sont récupérées par scraping de la page du joueur cible.
 
 
 ### 3.2 `ParametreObjetForum` et `AttributObjet`

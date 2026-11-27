@@ -490,9 +490,10 @@ Utils.register(class FonctionnaliteAlliance {
      * @template T
      * @param {new() => T} ClasseObjetForum - La classe de l'objet à charger.
      * @param {Boolean} chargerContenus - Si true, charge aussi les objets contenus.
+     * @param {Object} [optionsInstance={}] - Options supplémentaires passées au constructeur de chaque instance créée.
      * @returns {Promise<Array<T>>} - Une promesse qui résout avec un tableau d'instances de l'objet.
      */
-    async chargerObjetsForum(ClasseObjetForum, chargerContenus = true) {
+    async chargerObjetsForum(ClasseObjetForum, chargerContenus = true, optionsInstance = {}) {
         const nomClasse = ClasseObjetForum.name;
         const cleDemande = `${nomClasse}_${chargerContenus}`;
         const cleOpposee = `${nomClasse}_${!chargerContenus}`;
@@ -508,7 +509,7 @@ Utils.register(class FonctionnaliteAlliance {
             const objetsEnCacheOppose = objetForumsCache.get(cleOpposee);
             const nouveauxObjets = [];
             for (const obj of objetsEnCacheOppose) {
-                const instance = new ClasseObjetForum(this, { idSujet: obj.idSujet, idSection: obj.idSection });
+                const instance = new ClasseObjetForum(this, { ...optionsInstance, idSujet: obj.idSujet, idSection: obj.idSection });
                 if (await instance.rafraichir(chargerContenus, false)) {
                     nouveauxObjets.push(instance);
                 }
@@ -538,7 +539,7 @@ Utils.register(class FonctionnaliteAlliance {
         }
 
         for (const sujet of tousLesSujets) {
-            const instance = new ClasseObjetForum(this, { idSujet: parseInt(sujet.id, 10), idSection: sujet.idSectionSource });
+            const instance = new ClasseObjetForum(this, { ...optionsInstance, idSujet: parseInt(sujet.id, 10), idSection: sujet.idSectionSource });
             const chargementReussi = await instance.rafraichir(chargerContenus, false);
             if (chargementReussi) {
                 // Transfert du sujet si nécessaire :

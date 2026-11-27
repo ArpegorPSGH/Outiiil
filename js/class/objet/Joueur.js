@@ -48,10 +48,123 @@ Utils.register(class Joueur extends ObjetForum {
     ];
 
     /**
-     * Charge les données du joueur depuis sa page Membre.php (deuxième temps du chargement).
+     * Indique s'il faut utiliser l'export public Fourmizzz (true) ou la requête page Membre.php (false).
+     * Pour le joueur courant, la requête page est systématiquement utilisée.
+     * @type {boolean}
+     */
+    utiliserExport = true;
+
+    /**
+     * @param {FonctionnaliteAlliance|null} [fonctionnaliteCreatrice=null]
+     * @param {Object} [options={}]
+     * @param {boolean} [options.utiliserExport=true] - Mode de récupération des données (true = export public, false = requête page).
+     */
+    constructor(fonctionnaliteCreatrice = null, options = {}) {
+        super(fonctionnaliteCreatrice, options);
+        this.utiliserExport = options.utiliserExport !== undefined ? Boolean(options.utiliserExport) : true;
+    }
+
+    /**
+     * Détermine l'URL de base de l'API des exports publics en respectant le protocole du serveur.
+     * @returns {string}
+     * @private
+     */
+    static #getExportBaseUrl() {
+        return `${location.protocol}//${location.hostname}/api/exports`;
+    }
+
+    /**
+     * Envoie une requête au background via le bridge et attend la réponse.
+     * @param {string} type
+     * @param {Object} [payload={}]
+     * @returns {Promise<Object>}
+     * @private
+     */
+    static #demanderExportAuBackground(type, payload = {}) {
+        const requestId = `export_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
+        const responseType = `${type}_RESPONSE`;
+
+        return new Promise((resolve, reject) => {
+            const timeout = setTimeout(() => {
+                window.removeEventListener('message', onMessage);
+                reject(new Error(`Timeout lors de la requête background ${type}`));
+            }, 65000);
+
+            function onMessage(event) {
+                const data = event.data;
+                if (!data || data.target !== 'outiiil' || data.type !== responseType || data.requestId !== requestId) {
+                    return;
+                }
+                clearTimeout(timeout);
+                window.removeEventListener('message', onMessage);
+                resolve(data);
+            }
+
+            window.addEventListener('message', onMessage);
+            window.postMessage({
+                type: type,
+                target: 'outiiil',
+                requestId: requestId,
+                baseUrl: Joueur.#getExportBaseUrl(),
+                ...payload
+            }, '*');
+        });
+    }
+
+    /**
+     * Récupère les données exportées d'un joueur spécifique depuis le background.
+     * @param {string} pseudo
+     * @returns {Promise<Object|null>}
+     */
+    static async recupererExportJoueur(pseudo) {
+        if (!pseudo) return null;
+        try {
+            const response = await Joueur.#demanderExportAuBackground('GET_EXPORT', {
+                typeExport: 'players',
+                entrees: [pseudo]
+            });
+            if (!response || !response.ok || !Array.isArray(response.data)) {
+                console.error('[Joueur] Erreur ou format inattendu pour l\'export du joueur:', response?.error || 'Reponse invalide ou export indisponible.', {
+                    pseudo,
+                    hasResponse: !!response,
+                    ok: response?.ok,
+                    dataType: response ? typeof response.data : 'undefined'
+                });
+                return null;
+            }
+            return response.data[0] || null;
+        } catch (error) {
+            console.error('[Joueur] Erreur lors de la recuperation de l\'export du joueur depuis le background:', error);
+            return null;
+        }
+    }
+
+    /**
+     * Charge les données du joueur depuis sa page Membre.php ou depuis l'export public Fourmizzz
+     * selon le flag `utiliserExport` (la requête page est systématiquement utilisée pour le joueur courant).
+     * @param {boolean} [forcer=false] - Si true, autorise l'écrasement des données fournies à la création.
      * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
-    async chargerDonneesMembre() {
+    async chargerDonneesMembre(forcer = false) {
+        const executerChargement = async () => {
+            const estCourant = this === window.monProfilJoueur;
+            if (estCourant || !this.utiliserExport) {
+                return await this.chargerDonneesMembreParRequetePage();
+            }
+            return await this.chargerDonneesMembreDepuisExport();
+        };
+
+        if (forcer) {
+            return await executerChargement();
+        }
+        return await this._sansEcraserDonneesInitiales(executerChargement);
+    }
+
+    /**
+     * Charge les données du joueur via une requête AJAX vers sa page Membre.php.
+     * @returns {Promise<boolean>} Vrai si le chargement a réussi.
+     */
+    async chargerDonneesMembreParRequetePage() {
         const pseudo = await this.lire('Pseudo');
         if (!pseudo) {
             console.error('[Joueur] Impossible de charger les données membre sans pseudo.');
@@ -60,7 +173,36 @@ Utils.register(class Joueur extends ObjetForum {
 
         try {
             const html = await $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Membre.php?Pseudo=" + pseudo });
-            return await this.chargerDonneesMembreDepuisPage(html);
+            if (html.includes("Aucun joueur avec le pseudo")) {
+                console.log(`[Joueur] Profil non trouvé pour: ${pseudo}`);
+                return false;
+            }
+
+            const coordLink = $j(html).find(".boite_membre a[href^='carte.php?']");
+            let href = coordLink.attr("href");
+            const coords = href ? href.match(/x\s*=\s*(\d+)\s*(?:&|\s)*y\s*=\s*(\d+)/i) : null;
+            await this.ecrire('Id', parseInt($j(html).find("a[href^='commerce.php?ID=']").attr("href").match(/\d+/g)[0], 10));
+            await this.ecrire('X', coords ? parseInt(coords[1], 10) : -1);
+            await this.ecrire('Y', coords ? parseInt(coords[2], 10) : -1);
+            await this.ecrire('Activité', $j(html).find("table:eq(0) tr:eq(0) td:eq(0)").text().includes("Joueur en vacances") ? 'vacances' : await this.lire('Activité'));
+            await this.ecrire('Activité', $j(html).find("table:eq(0) tr:eq(0) td:eq(0)").text().includes("Joueur banni") ? 'banni' : await this.lire('Activité'));
+            await this.ecrire('Terrain de Chasse', numeral($j(html).find(".tableau_score tr:eq(1) td:eq(1)").text()).value());
+            await this.ecrire('Fourmilière', numeral($j(html).find(".tableau_score tr:eq(2) td:eq(1)").text()).value());
+            await this.ecrire('Technologie', numeral($j(html).find(".tableau_score tr:eq(3) td:eq(1)").text()).value());
+
+            const etatText = $j(html).find("table:eq(0)").text();
+            await this.ecrire('Colonisé', etatText.includes("Etat : Fourmilière soumise par "));
+
+            const allianceRow = $j(html).find("table:eq(0) tr:contains('Alliance :')");
+            if (allianceRow.length > 0) {
+                let allianceTag = allianceRow.find("td:eq(1)").text().trim();
+                await this.ecrire('Tag Alliance', (allianceTag === "-") ? "" : allianceTag);
+            } else {
+                await this.ecrire('Tag Alliance', "");
+            }
+
+            console.log(`[Joueur] Profil chargé pour ${pseudo}: X=${await this.lire('X')}, Y=${await this.lire('Y')}, Terrain de Chasse=${await this.lire('Terrain de Chasse')}, Colonisé=${await this.lire('Colonisé')}`);
+            return true;
         } catch (error) {
             console.error(`[Joueur] Erreur AJAX lors de la récupération du profil pour: ${pseudo} (status: ${error?.status}, statusText: ${error?.statusText})`, error);
             return false;
@@ -68,41 +210,42 @@ Utils.register(class Joueur extends ObjetForum {
     }
 
     /**
-     * Parse le HTML de la page Membre.php pour peupler les attributs de l'instance.
-     * @param {string} html - Le contenu HTML de la page.
-     * @returns {boolean} Vrai si le parsing a réussi.
+     * Charge les données du joueur depuis l'export public Fourmizzz le plus récent.
+     * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
-    async chargerDonneesMembreDepuisPage(html) {
+    async chargerDonneesMembreDepuisExport() {
         const pseudo = await this.lire('Pseudo');
-        if (html.includes("Aucun joueur avec le pseudo")) {
-            console.log(`[Joueur] Profil non trouvé pour: ${pseudo}`);
+        if (!pseudo) {
+            console.error('[Joueur] Impossible de charger les données membre depuis l\'export sans pseudo.');
             return false;
         }
 
-        const coordLink = $j(html).find(".boite_membre a[href^='carte.php?']");
-        let href = coordLink.attr("href");
-        const coords = href ? href.match(/x\s*=\s*(\d+)\s*(?:&|\s)*y\s*=\s*(\d+)/i) : null;
-        await this.ecrire('Id', parseInt($j(html).find("a[href^='commerce.php?ID=']").attr("href").match(/\d+/g)[0], 10));
-        await this.ecrire('X', coords ? parseInt(coords[1], 10) : -1);
-        await this.ecrire('Y', coords ? parseInt(coords[2], 10) : -1);
-        await this.ecrire('Activité', $j(html).find("table:eq(0) tr:eq(0) td:eq(0)").text().includes("Joueur en vacances") ? 'vacances' : await this.lire('Activité'));
-        await this.ecrire('Activité', $j(html).find("table:eq(0) tr:eq(0) td:eq(0)").text().includes("Joueur banni") ? 'banni' : await this.lire('Activité'));
-        await this.ecrire('Terrain de Chasse', numeral($j(html).find(".tableau_score tr:eq(1) td:eq(1)").text()).value());
-        await this.ecrire('Fourmilière', numeral($j(html).find(".tableau_score tr:eq(2) td:eq(1)").text()).value());
-        await this.ecrire('Technologie', numeral($j(html).find(".tableau_score tr:eq(3) td:eq(1)").text()).value());
-
-        const etatText = $j(html).find("table:eq(0)").text();
-        await this.ecrire('Colonisé', etatText.includes("Etat : Fourmilière soumise par "));
-
-        const allianceRow = $j(html).find("table:eq(0) tr:contains('Alliance :')");
-        if (allianceRow.length > 0) {
-            let allianceTag = allianceRow.find("td:eq(1)").text().trim();
-            await this.ecrire('Tag Alliance', (allianceTag === "-") ? "" : allianceTag);
-        } else {
-            await this.ecrire('Tag Alliance', "");
+        const player = await Joueur.recupererExportJoueur(pseudo);
+        if (!player) {
+            console.log(`[Joueur] Profil non trouvé dans l'export pour: ${pseudo}`);
+            return false;
         }
 
-        console.log(`[Joueur] Profil chargé pour ${pseudo}: X=${await this.lire('X')}, Y=${await this.lire('Y')}, Terrain de Chasse=${await this.lire('Terrain de Chasse')}, Colonisé=${await this.lire('Colonisé')}`);
+        await this.ecrire('Id', player.id);
+        await this.ecrire('X', player.x);
+        await this.ecrire('Y', player.y);
+
+        if (player.isBanned) {
+            await this.ecrire('Activité', 'banni');
+        } else if (player.onHoliday) {
+            await this.ecrire('Activité', 'vacances');
+        }
+
+        await this.ecrire('Terrain de Chasse', player.field);
+        await this.ecrire('Fourmilière', player.buildingScore);
+        await this.ecrire('Technologie', player.technologyScore);
+        await this.ecrire('Colonisé', player.masterPlayerId !== null && player.masterPlayerId !== undefined);
+        await this.ecrire('Tag Alliance', player.alliance || '');
+        if (player.grade !== null && player.grade !== undefined) {
+            await this.ecrire('Rang', player.grade);
+        }
+
+        console.log(`[Joueur] Profil chargé depuis l'export pour ${pseudo}: X=${await this.lire('X')}, Y=${await this.lire('Y')}, Terrain de Chasse=${await this.lire('Terrain de Chasse')}, Colonisé=${await this.lire('Colonisé')}`);
         return true;
     }
 
@@ -112,8 +255,7 @@ Utils.register(class Joueur extends ObjetForum {
      * @returns {Promise<boolean>} Vrai si le chargement complémentaire a réussi.
      */
     async completerRafraichissement() {
-
-        // Premier temps : chargement des données depuis la page Membre.php
+        // Premier temps : chargement des données du joueur (export ou page Membre.php)
         const membreDataLoaded = await this.chargerDonneesMembre();
         if (!membreDataLoaded) {
             return false;
@@ -747,7 +889,7 @@ Utils.register(class Joueur extends ObjetForum {
                 let oldTerrain = numeral($j("#o_terrain_" + await this.lire('Id')).text()).value(), oldEtat = await this.lire('Activité'), bSave = false;
                 $j({ deg: 0 }).animate({ deg: 360 }, { duration: 600, step: (now) => { $j(e.currentTarget).find("img").css({ transform: "rotate(" + now + "deg)" }); } });
 
-                if (await this.chargerDonneesMembre()) {
+                if (await this.chargerDonneesMembre(true)) {
                     console.log(`[Joueur.getLigneRadar] chargerDonneesMembre réussi pour ${pseudo}. Nouveau terrain: ${await this.lire('Terrain de Chasse')}, Nouvel état: ${await this.lire('Activité')}`);
                     // si il y une différence de terrain
                     let diff = await this.lire('Terrain de Chasse') - oldTerrain;

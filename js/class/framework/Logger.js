@@ -23,6 +23,14 @@ Utils.register(class Logger {
     nextInstanceId = 0;
 
     /**
+     * Indique si un poste automatique de logs est actuellement en cours.
+     * Permet d'eviter de relancer un nouveau poste depuis les erreurs remontées
+     * par le poste lui-meme (boucle d'auto-signalement).
+     * @type {boolean}
+     */
+    static _isPostingLogs = false;
+
+    /**
      * Suivi de l'état d'une promesse.
      * @param {Promise} p
      * @private
@@ -799,8 +807,12 @@ Utils.register(class Logger {
         };
 
         console.error = function (...args) {
-            if (window.logger) logger.enregistrerLog("error", args);
+            let succes;
+            if (window.logger) {
+                succes = logger.enregistrerLog("error", args);
+            }
             console._error.apply(console, args);
+            if (succes) return;
 
             if (window.logger && !Logger._isPostingLogs) {
                 // Remontée automatique des erreurs
@@ -951,7 +963,7 @@ Utils.register(class Logger {
         const stackUtilisee = (errorObj && errorObj.stack) ? errorObj.stack : stackConsole;
 
         if (this.#estLogAIgnorer(null, args)) {
-            return;
+            return false;
         }
 
         // Sérialisation synchrone immédiate pour figer l'état au moment de l'appel
@@ -960,9 +972,9 @@ Utils.register(class Logger {
         await this.#acquireLock();
         try {
             const infos = this.#extraireInfosStack(stackUtilisee);
-            if (!infos) return;
+            if (!infos) return false;
 
-            if (this.#estLogAIgnorer(infos, args)) return;
+            if (this.#estLogAIgnorer(infos, args)) return false;
 
             const logObj = {
                 date,
@@ -977,10 +989,12 @@ Utils.register(class Logger {
             };
 
             this.historique.push(logObj);
+            return true;
         } catch (e) {
             if (console._error) {
                 console._error(`Erreur lors de la journalisation du ${this.constructor.name}:`, e);
             }
+            return false;
         } finally {
             this.#releaseLock();
         }

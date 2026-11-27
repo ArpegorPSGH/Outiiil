@@ -46,6 +46,7 @@ const STORAGE_KEY_IMAGES = 'outiiil_cached_images';
 const STORAGE_KEY_SHA256 = 'outiiil_runtime_sha256';
 const STORAGE_KEY_PENDING_TOAST = 'outiiil_pending_toast';
 const UPDATE_CHECK_INTERVAL_MS = 60000;
+const EXPORT_CHECK_INTERVAL_MS = 60000;
 
 // --- API Security ---
 const BLACKLISTED_TOP_LEVEL = new Set(['extension', 'i18n', 'test', 'devtools', 'debugger', 'system']);
@@ -68,6 +69,7 @@ function isPathBlacklisted(path) {
 let userScriptRegistered = false;
 const registeredEvents = new Map();
 let registrationLock = false;
+const exportCache = new Map();
 
 async function discoverDocumentationFiles() {
     const docs = [];
@@ -337,25 +339,27 @@ async function handleRuntimeMessage(message, sender) {
 
 console.log('[Outiiil Background] Service worker active, listener registered. DEV_MODE=' + DEV_MODE);
 
-chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || !message.type) return false;
 
     if (message.type === 'CHROME_API_CALL') {
-        try {
-            var response = await dispatchChromeApiCall(message.path, message.args, sender);
-            if (!response) {
-                console.error('[Outiiil Background] CHROME_API_CALL returned no response for', message.path);
-                response = { ok: false, error: 'No response from dispatchChromeApiCall' };
+        (async function () {
+            try {
+                var response = await dispatchChromeApiCall(message.path, message.args, sender);
+                if (!response) {
+                    console.error('[Outiiil Background] CHROME_API_CALL returned no response for', message.path);
+                    response = { ok: false, error: 'No response from dispatchChromeApiCall' };
+                }
+                sendResponse({ requestId: message.requestId, ...response });
+            } catch (error) {
+                console.error('[Outiiil Background] CHROME_API_CALL threw for', message.path, error);
+                sendResponse({
+                    requestId: message.requestId,
+                    ok: false,
+                    error: error.message || String(error)
+                });
             }
-            sendResponse({ requestId: message.requestId, ...response });
-        } catch (error) {
-            console.error('[Outiiil Background] CHROME_API_CALL threw for', message.path, error);
-            sendResponse({
-                requestId: message.requestId,
-                ok: false,
-                error: error.message || String(error)
-            });
-        }
+        })();
         return true;
     }
 
@@ -391,19 +395,144 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
         // Report the version of the runtime actually registered (from storage),
         // not the manifest version: the dynamic runtime can be newer than the
         // installed extension, and consumers must see what is really loaded.
-        const storedVersion = await getStorage(STORAGE_KEY_VERSION);
-        sendResponse({
-            type: 'RUNTIME_INFO_RESPONSE',
-            devMode: DEV_MODE,
-            version: storedVersion || chrome.runtime.getManifest().version,
-            manifestVersion: chrome.runtime.getManifest().version,
-            baseUrl: chrome.runtime.getURL('')
-        });
+        (async function () {
+            try {
+                const storedVersion = await getStorage(STORAGE_KEY_VERSION);
+                sendResponse({
+                    type: 'RUNTIME_INFO_RESPONSE',
+                    devMode: DEV_MODE,
+                    version: storedVersion || chrome.runtime.getManifest().version,
+                    manifestVersion: chrome.runtime.getManifest().version,
+                    baseUrl: chrome.runtime.getURL('')
+                });
+            } catch (e) {
+                console.error('[Outiiil Background] RUNTIME_INFO failed:', e);
+                sendResponse({
+                    type: 'RUNTIME_INFO_RESPONSE',
+                    devMode: DEV_MODE,
+                    version: chrome.runtime.getManifest().version,
+                    manifestVersion: chrome.runtime.getManifest().version,
+                    baseUrl: chrome.runtime.getURL('')
+                });
+            }
+        })();
         return true;
     }
 
     if (message.type === 'GET_DEV_MODE') {
         sendResponse({ devMode: DEV_MODE });
+        return true;
+    }
+
+    if (message.type === 'GET_EXPORT') {
+        (async function () {
+            try {
+                const baseUrl = getExportBaseUrlFromSender(sender, message.baseUrl);
+                if (!baseUrl) {
+                    console.warn('[Outiiil Background] GET_EXPORT: impossible de déterminer baseUrl', {
+                        explicitBaseUrl: message.baseUrl,
+                        senderUrl: sender && sender.tab ? sender.tab.url : null
+                    });
+                    sendResponse({ ok: false, error: 'Unable to determine server export URL' });
+                    return;
+                }
+
+                const rawType = message.typeExport || message.exportType || message.export;
+                if (!rawType) {
+                    const versions = await getExportVersions(baseUrl);
+                    if (!versions) {
+                        sendResponse({ ok: false, error: 'Impossible de récupérer la liste des versions d\'exports.' });
+                    } else {
+                        sendResponse({ ok: true, data: versions });
+                    }
+                    return;
+                }
+
+                const exportType = (rawType === 'alliances' || rawType === 'Alliances') ? 'alliances' : 'players';
+                const versions = Array.isArray(message.versions) && message.versions.length > 0 ? message.versions : null;
+                const entrees = Array.isArray(message.entrees) ? message.entrees : null;
+
+                if (versions) {
+                    const resultByVersion = {};
+                    const entreesSet = entrees ? new Set(entrees) : null;
+                    const keyField = exportType === 'alliances' ? 'tag' : 'pseudo';
+                    await Promise.all(versions.map(async (v) => {
+                        const data = await getSpecificExportVersion(baseUrl, exportType, v);
+                        if (!Array.isArray(data)) {
+                            resultByVersion[v] = null;
+                        } else if (entreesSet) {
+                            resultByVersion[v] = data.filter((item) => item && entreesSet.has(item[keyField]));
+                        } else {
+                            resultByVersion[v] = data;
+                        }
+                    }));
+                    sendResponse({ ok: true, data: resultByVersion });
+                    return;
+                }
+
+                const serverCache = getOrCreateServerExportCache(baseUrl);
+                const typeCache = serverCache[exportType];
+                const data = await getLatestExport(baseUrl, exportType);
+                if (!Array.isArray(data)) {
+                    console.error(`[Outiiil Background] GET_EXPORT(${exportType}) échec: données non-tableau (${typeof data})`);
+                    sendResponse({ ok: false, error: `Export joueurs/alliances indisponible ou de format invalide (${exportType}).` });
+                    return;
+                }
+
+                if (entrees) {
+                    const indexMap = typeCache.indexMap || buildExportIndex(exportType, data);
+                    const filtered = [];
+                    for (const key of entrees) {
+                        const item = indexMap.get(key);
+                        if (item) filtered.push(item);
+                    }
+                    sendResponse({ ok: true, data: filtered });
+                    return;
+                }
+
+                sendResponse({ ok: true, data: data });
+            } catch (e) {
+                console.error('[Outiiil Background] GET_EXPORT failed:', e);
+                sendResponse({ ok: false, error: e.message || String(e) });
+            }
+        })();
+        return true;
+    }
+
+    if (message.type === 'GET_EXPORT_VERSION') {
+        (async function () {
+            try {
+                const baseUrl = getExportBaseUrlFromSender(sender, message.baseUrl);
+                if (!baseUrl) {
+                    sendResponse({ ok: false, error: 'Unable to determine server export URL' });
+                    return;
+                }
+                const exportType = message.exportType === 'alliances' ? 'alliances' : 'players';
+                const data = await getSpecificExportVersion(baseUrl, exportType, message.version);
+                sendResponse({ ok: true, data: data });
+            } catch (e) {
+                console.error('[Outiiil Background] GET_EXPORT_VERSION failed:', e);
+                sendResponse({ ok: false, error: e.message || String(e) });
+            }
+        })();
+        return true;
+    }
+
+    if (message.type === 'GET_EXPORT_VERSIONS') {
+        (async function () {
+            try {
+                const baseUrl = getExportBaseUrlFromSender(sender, message.baseUrl);
+                if (!baseUrl) {
+                    sendResponse({ ok: false, error: 'Unable to determine server export URL' });
+                    return;
+                }
+                const versions = await getExportVersions(baseUrl);
+                sendResponse({ ok: true, versions: versions });
+            } catch (e) {
+                console.error('[Outiiil Background] GET_EXPORT_VERSIONS failed:', e);
+                sendResponse({ ok: false, error: e.message || String(e) });
+            }
+        })();
         return true;
     }
 
@@ -452,41 +581,46 @@ chrome.runtime.onMessage.addListener(async (message, sender, sendResponse) => {
     }
 
     if (message.type === 'GET_DOC') {
-        return (async function () {
+        (async function () {
             try {
                 const file = (message.file || '').trim();
                 if (!file || file.indexOf('..') !== -1 || file.indexOf('//') !== -1) {
-                    return { ok: false, error: 'Invalid doc file' };
+                    sendResponse({ ok: false, error: 'Invalid doc file' });
+                    return;
                 }
                 const url = chrome.runtime.getURL(file);
                 const res = await fetch(url);
                 if (!res.ok) {
-                    return { ok: false, error: 'HTTP ' + res.status };
+                    sendResponse({ ok: false, error: 'HTTP ' + res.status });
+                    return;
                 }
                 const text = await res.text();
-                return { ok: true, result: { text: text } };
+                sendResponse({ ok: true, result: { text: text } });
             } catch (e) {
-                return { ok: false, error: e.message || String(e) };
+                sendResponse({ ok: false, error: e.message || String(e) });
             }
         })();
+        return true;
     }
 
     if (message.type === 'GET_DOC_LIST') {
-        try {
-            const docs = await discoverDocumentationFiles();
-            sendResponse({
-                ok: true,
-                docs: docs,
-                requestId: message.requestId
-            });
-        } catch (e) {
-            sendResponse({
-                ok: true,
-                docs: [],
-                requestId: message.requestId,
-                error: e.message || String(e)
-            });
-        }
+        (async function () {
+            try {
+                const docs = await discoverDocumentationFiles();
+                sendResponse({
+                    ok: true,
+                    docs: docs,
+                    requestId: message.requestId
+                });
+            } catch (e) {
+                sendResponse({
+                    ok: true,
+                    docs: [],
+                    requestId: message.requestId,
+                    error: e.message || String(e)
+                });
+            }
+        })();
         return true;
     }
 
@@ -1077,6 +1211,334 @@ async function sha256(bytes) {
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// --- Public Exports Cache & Polling ---
+
+const EXPORT_DB_NAME = 'outiiil_exports_db';
+const EXPORT_DB_VERSION = 1;
+const EXPORT_DB_STORE = 'exports';
+let exportDbPromise = null;
+
+function openExportDb() {
+    if (exportDbPromise) {
+        return exportDbPromise;
+    }
+    exportDbPromise = new Promise((resolve) => {
+        if (typeof indexedDB === 'undefined') {
+            resolve(null);
+            return;
+        }
+        try {
+            const req = indexedDB.open(EXPORT_DB_NAME, EXPORT_DB_VERSION);
+            req.onupgradeneeded = (event) => {
+                const db = event.target.result;
+                if (!db.objectStoreNames.contains(EXPORT_DB_STORE)) {
+                    db.createObjectStore(EXPORT_DB_STORE, { keyPath: 'key' });
+                }
+            };
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => {
+                console.warn('[Outiiil Background] IndexedDB open failed:', req.error);
+                exportDbPromise = null;
+                resolve(null);
+            };
+        } catch (e) {
+            console.warn('[Outiiil Background] IndexedDB unavailable:', e);
+            exportDbPromise = null;
+            resolve(null);
+        }
+    });
+    return exportDbPromise;
+}
+
+async function loadExportFromDb(baseUrl, type) {
+    const db = await openExportDb();
+    if (!db) return null;
+    const key = `${baseUrl}|${type}`;
+    return new Promise((resolve) => {
+        try {
+            const tx = db.transaction(EXPORT_DB_STORE, 'readonly');
+            const store = tx.objectStore(EXPORT_DB_STORE);
+            const req = store.get(key);
+            req.onsuccess = () => resolve(req.result || null);
+            req.onerror = () => {
+                console.warn(`[Outiiil Background] IndexedDB read failed for ${key}:`, req.error);
+                resolve(null);
+            };
+        } catch (e) {
+            console.warn(`[Outiiil Background] IndexedDB read threw for ${key}:`, e);
+            resolve(null);
+        }
+    });
+}
+
+async function saveExportToDb(baseUrl, type, version, data) {
+    const db = await openExportDb();
+    if (!db) return;
+    const key = `${baseUrl}|${type}`;
+    return new Promise((resolve) => {
+        try {
+            const tx = db.transaction(EXPORT_DB_STORE, 'readwrite');
+            const store = tx.objectStore(EXPORT_DB_STORE);
+            store.put({
+                key: key,
+                baseUrl: baseUrl,
+                type: type,
+                version: version || null,
+                data: data,
+                updatedAt: Date.now()
+            });
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => {
+                console.warn(`[Outiiil Background] IndexedDB write failed for ${key}:`, tx.error);
+                resolve();
+            };
+        } catch (e) {
+            console.warn(`[Outiiil Background] IndexedDB write threw for ${key}:`, e);
+            resolve();
+        }
+    });
+}
+
+function getExportBaseUrlFromSender(sender, explicitBaseUrl) {
+    if (explicitBaseUrl && typeof explicitBaseUrl === 'string') {
+        return explicitBaseUrl.replace(/\/+$/, '');
+    }
+    const urlStr = sender && sender.tab && sender.tab.url ? sender.tab.url : null;
+    if (!urlStr) return null;
+    try {
+        const u = new URL(urlStr);
+        if (u.hostname.endsWith('fourmizzz.fr')) {
+            return `${u.protocol}//${u.hostname}/api/exports`;
+        }
+    } catch (e) { }
+    return null;
+}
+
+function buildExportIndex(type, data) {
+    const map = new Map();
+    if (!Array.isArray(data)) return map;
+    const keyField = type === 'alliances' ? 'tag' : 'pseudo';
+    for (const item of data) {
+        if (item && item[keyField]) {
+            map.set(item[keyField], item);
+        }
+    }
+    return map;
+}
+
+function getOrCreateServerExportCache(baseUrl) {
+    let entry = exportCache.get(baseUrl);
+    if (!entry) {
+        entry = {
+            players: { version: null, data: null, indexMap: null, promise: null, hydratePromise: null },
+            alliances: { version: null, data: null, indexMap: null, promise: null, hydratePromise: null },
+            checkPromise: null
+        };
+        exportCache.set(baseUrl, entry);
+    }
+    return entry;
+}
+
+async function hydrateTypeCacheFromDb(baseUrl, type) {
+    const serverCache = getOrCreateServerExportCache(baseUrl);
+    const typeCache = serverCache[type];
+    if (typeCache.data) {
+        return typeCache.data;
+    }
+    if (typeCache.hydratePromise) {
+        return await typeCache.hydratePromise;
+    }
+    typeCache.hydratePromise = (async () => {
+        try {
+            const record = await loadExportFromDb(baseUrl, type);
+            if (!typeCache.data && record && Array.isArray(record.data)) {
+                typeCache.data = record.data;
+                typeCache.indexMap = buildExportIndex(type, record.data);
+                typeCache.version = record.version || null;
+                console.log(`[Outiiil Background] Export ${type} restauré depuis IndexedDB (${record.data.length} entrées, version: ${typeCache.version || 'inconnue'}).`);
+            }
+            return typeCache.data;
+        } finally {
+            typeCache.hydratePromise = null;
+        }
+    })();
+    return await typeCache.hydratePromise;
+}
+
+async function fetchExportJson(url, timeoutMs) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const res = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+        if (!res.ok) {
+            return { ok: false, status: res.status, data: null };
+        }
+        const data = await res.json();
+        return { ok: true, status: res.status, data: data };
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function fetchExportType(baseUrl, type, expectedVersion) {
+    const serverCache = getOrCreateServerExportCache(baseUrl);
+    const typeCache = serverCache[type];
+    if (typeCache.promise) {
+        return await typeCache.promise;
+    }
+
+    typeCache.promise = (async () => {
+        try {
+            console.log(`[Outiiil Background] Téléchargement de l'export ${type} depuis ${baseUrl}/${type}/ (version attendue: ${expectedVersion || 'inconnue'})`);
+            const res = await fetchExportJson(`${baseUrl}/${type}/`, 60000);
+            if (!res.ok || !Array.isArray(res.data)) {
+                console.error(`[Outiiil Background] Format inattendu ou erreur pour l'export ${type} (${baseUrl}, status: ${res.status}, ok: ${res.ok}, isArray: ${Array.isArray(res.data)}).`);
+                return typeCache.data;
+            }
+            typeCache.data = res.data;
+            typeCache.indexMap = buildExportIndex(type, res.data);
+            if (expectedVersion) {
+                typeCache.version = expectedVersion;
+            }
+            console.log(`[Outiiil Background] Export ${type} mis en cache (${res.data.length} entrées, version: ${typeCache.version || 'inconnue'}).`);
+            saveExportToDb(baseUrl, type, typeCache.version, res.data);
+            return typeCache.data;
+        } catch (error) {
+            console.error(`[Outiiil Background] Erreur lors de la récupération de l'export ${type} (${baseUrl}):`, error);
+            return typeCache.data;
+        } finally {
+            typeCache.promise = null;
+        }
+    })();
+
+    return await typeCache.promise;
+}
+
+async function checkAndUpdateExports(baseUrl) {
+    const serverCache = getOrCreateServerExportCache(baseUrl);
+    if (serverCache.checkPromise) {
+        return await serverCache.checkPromise;
+    }
+
+    serverCache.checkPromise = (async () => {
+        try {
+            await Promise.all([
+                hydrateTypeCacheFromDb(baseUrl, 'players'),
+                hydrateTypeCacheFromDb(baseUrl, 'alliances')
+            ]);
+
+            const res = await fetchExportJson(`${baseUrl}/`, 10000);
+            if (!res.ok || !res.data || typeof res.data !== 'object') {
+                console.warn(`[Outiiil Background] Vérification des exports échouée pour ${baseUrl} (status: ${res.status}, ok: ${res.ok}).`);
+                return;
+            }
+            const latestPlayers = Array.isArray(res.data.players) ? (res.data.players[0] || null) : null;
+            const latestAlliances = Array.isArray(res.data.alliances) ? (res.data.alliances[0] || null) : null;
+
+            const tasks = [];
+            if (latestPlayers && (latestPlayers !== serverCache.players.version || !serverCache.players.data)) {
+                tasks.push(fetchExportType(baseUrl, 'players', latestPlayers));
+            }
+            if (latestAlliances && (latestAlliances !== serverCache.alliances.version || !serverCache.alliances.data)) {
+                tasks.push(fetchExportType(baseUrl, 'alliances', latestAlliances));
+            }
+            if (tasks.length > 0) {
+                console.log(`[Outiiil Background] Mise à jour de ${tasks.length} export(s) pour ${baseUrl} (players=${latestPlayers}, alliances=${latestAlliances}).`);
+                await Promise.all(tasks);
+            }
+        } catch (error) {
+            console.error(`[Outiiil Background] Erreur lors de la vérification des exports (${baseUrl}):`, error);
+        } finally {
+            serverCache.checkPromise = null;
+        }
+    })();
+
+    return await serverCache.checkPromise;
+}
+
+async function getLatestExport(baseUrl, type) {
+    const serverCache = getOrCreateServerExportCache(baseUrl);
+    const typeCache = serverCache[type];
+
+    if (typeCache.data) {
+        return typeCache.data;
+    }
+    if (typeCache.promise) {
+        return await typeCache.promise;
+    }
+
+    // L2 cache (IndexedDB) : évite de bloquer ou retélécharger si le Service Worker vient de se réveiller
+    const hydrated = await hydrateTypeCacheFromDb(baseUrl, type);
+    if (hydrated) {
+        checkAndUpdateExports(baseUrl);
+        return hydrated;
+    }
+
+    await checkAndUpdateExports(baseUrl);
+    if (typeCache.data) {
+        return typeCache.data;
+    }
+    if (typeCache.promise) {
+        return await typeCache.promise;
+    }
+    const data = await fetchExportType(baseUrl, type, null);
+    if (!data) {
+        console.error(`[Outiiil Background] getLatestExport: aucune donnée valide obtenue pour l'export ${type} (${baseUrl}).`);
+    }
+    return data;
+}
+
+async function getSpecificExportVersion(baseUrl, type, version) {
+    if (!version || typeof version !== 'string') {
+        return null;
+    }
+    try {
+        const url = `${baseUrl}/${type}/?version=${encodeURIComponent(version)}`;
+        const res = await fetchExportJson(url, 60000);
+        if (!res.ok || !Array.isArray(res.data)) {
+            return null;
+        }
+        return res.data;
+    } catch (error) {
+        console.error(`[Outiiil Background] Erreur lors de la récupération de l'export ${type} version ${version}:`, error);
+        return null;
+    }
+}
+
+async function getExportVersions(baseUrl) {
+    try {
+        const res = await fetchExportJson(`${baseUrl}/`, 10000);
+        if (!res.ok || !res.data || typeof res.data !== 'object') {
+            return null;
+        }
+        return res.data;
+    } catch (error) {
+        console.error(`[Outiiil Background] Erreur lors de la récupération des versions d'exports (${baseUrl}):`, error);
+        return null;
+    }
+}
+
+async function pollActiveServerExports() {
+    try {
+        const tabs = await chrome.tabs.query({ url: GAME_MATCHES });
+        const baseUrls = new Set();
+        for (const tab of tabs) {
+            if (!tab.url) continue;
+            try {
+                const u = new URL(tab.url);
+                if (u.hostname.endsWith('fourmizzz.fr')) {
+                    baseUrls.add(`${u.protocol}//${u.hostname}/api/exports`);
+                }
+            } catch (e) { }
+        }
+        for (const baseUrl of baseUrls) {
+            checkAndUpdateExports(baseUrl);
+        }
+    } catch (error) {
+        console.error('[Outiiil Background] Erreur lors du polling des exports:', error);
+    }
+}
+
 // --- Lifecycle ---
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -1098,11 +1560,40 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     }
 });
 
-setInterval(() => {
-    if (!DEV_MODE) {
-        checkAndRegisterRuntime(false);
-    }
-}, UPDATE_CHECK_INTERVAL_MS);
+const ALARM_CHECK_UPDATE = 'outiiil-check-update';
+const ALARM_POLL_EXPORTS = 'outiiil-poll-exports';
+
+function ensureAlarms() {
+    if (!chrome.alarms) return;
+    chrome.alarms.get(ALARM_CHECK_UPDATE, (alarm) => {
+        if (!alarm) {
+            chrome.alarms.create(ALARM_CHECK_UPDATE, {
+                periodInMinutes: Math.max(1, UPDATE_CHECK_INTERVAL_MS / 60000)
+            });
+        }
+    });
+    chrome.alarms.get(ALARM_POLL_EXPORTS, (alarm) => {
+        if (!alarm) {
+            chrome.alarms.create(ALARM_POLL_EXPORTS, {
+                periodInMinutes: Math.max(1, EXPORT_CHECK_INTERVAL_MS / 60000)
+            });
+        }
+    });
+}
+
+if (chrome.alarms) {
+    chrome.alarms.onAlarm.addListener((alarm) => {
+        if (alarm.name === ALARM_CHECK_UPDATE) {
+            if (!DEV_MODE) {
+                checkAndRegisterRuntime(false);
+            }
+        } else if (alarm.name === ALARM_POLL_EXPORTS) {
+            pollActiveServerExports();
+        }
+    });
+    ensureAlarms();
+}
 
 // Initial registration
 checkAndRegisterRuntime();
+pollActiveServerExports();

@@ -14,7 +14,7 @@ Utils.register(class JoueursExterieurs extends FonctionnaliteAlliance {
         const joueursDejaDansTableau = Object.keys(this.page._alliance.joueurs);
         let tousLesMembres;
         await this.executerTransaction(async () => {
-            tousLesMembres = await this.chargerObjetsForum(Joueur, false);
+            tousLesMembres = await this.chargerObjetsForum(Joueur, false, { utiliserExport: false });
         });
         const tousLesMembresMap = new Map();
         for (const m of tousLesMembres) {

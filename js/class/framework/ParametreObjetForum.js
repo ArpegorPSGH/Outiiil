@@ -171,9 +171,10 @@ Utils.register(class ParametreObjetForum extends DonneeValidable {
     /**
      * Peuple la valeur du paramètre en parsant une chaîne de caractères fournie.
      * @param {String} contenu - La chaîne à parser.
+     * @param {Boolean} [respecterInitiales=false] - Si true, ne remplace pas une valeur fournie à la création de l'objet parent.
      * @returns {Boolean} - True si le chargement a réussi, false sinon.
      */
-    async chargerDepuisString(contenu) {
+    async chargerDepuisString(contenu, respecterInitiales = false) {
         await this.#acquireLoadLock();
         try {
             let meilleureValeurExtraite = null;
@@ -244,6 +245,9 @@ Utils.register(class ParametreObjetForum extends DonneeValidable {
             const checkResult = this.checkValeur(valeurMigree);
             if (checkResult.success) {
                 this.estCharge = true;
+                if (respecterInitiales && this.objetParent.donneesInitiales.has(this)) {
+                    return true;
+                }
                 if (JSON.stringify(this.valeur) !== JSON.stringify(checkResult.value)) {
                     console.log(`[${this.constructor.name}] La valeur a été modifiée. Valeur avant : ${this.valeur}. Valeur après : ${checkResult.value}.`);
                     this.estModifie = true;
