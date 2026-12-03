@@ -36,6 +36,15 @@ La plupart des tableaux créés ou enrichis par l'extension disposent d'un ensem
 
 ---
 
+## Blocages pendant les transactions
+
+Lorsqu'une action modifie des données sur le forum (création, modification, suppression d'objet, etc.), l'extension exécute une transaction et peut bloquer temporairement la navigation, le rechargement ou certaines actions.
+
+- **Ne pas outrepasser les blocages** : n'essayez pas de contourner ces blocages (par exemple en forçant la fermeture de l'onglet ou le rechargement de la page) tant que l'opération est en cours.
+- **Risque d'inconsistance** : interrompre une transaction en cours peut laisser les données du forum dans un état partiel ou incohérent.
+
+---
+
 ## Dock
 
 Cette section regroupe toutes les fenêtres d'outils que vous pouvez ouvrir depuis la barre d'outils (dock) qui apparaît sur le côté droit ou en bas de l'écran, selon votre configuration.

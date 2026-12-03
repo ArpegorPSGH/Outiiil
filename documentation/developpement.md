@@ -10,13 +10,25 @@ Pour comprendre l'architecture interne, référez-vous à `documentation/fonctio
 
 ## 0. Règle impérative : maintien de la documentation
 
-Toute évolution du code doit s'accompagner du maintien à jour de **l'ensemble des fichiers du dossier `documentation/`** :
+Toute évolution du code doit s'accompagner du maintien à jour de **l'ensemble des fichiers du dossier `documentation/`** ainsi que des **commentaires JSDoc dans les sources JS** :
 - **`documentation/developpement.md`** : Mettre à jour dès qu'une API du framework, une convention, une procédure d'ajout, un script de build/release ou une bonne pratique évolue.
 - **`documentation/fonctionnement.md`** : Mettre à jour si l'architecture interne, les mécanismes de stockage/synchronisation ou les workflows techniques changent.
 - **`documentation/utilisation.md`** : Mettre à jour dès qu'une fonctionnalité visible par l'utilisateur est ajoutée, modifiée ou supprimée.
 - **`documentation/installation.md`** : Mettre à jour si la procédure d'installation/mise à jour, les permissions ou la compatibilité navigateur changent.
+- **Commentaires JSDoc des sources (`js/`) :** Créer et maintenir à jour la description et la signature JSDoc de **toutes** les classes, méthodes, fonctions (paramètres d'entrée inclus), propriétés (statiques et d'instance), ainsi que des variables et constantes globales ou de niveau module (voir section 4.3).
 
-> **Rappel `bundle_sources.json` :** Les fichiers de documentation sont listés dans la clé `"docs"` de `bundle_sources.json`. Tout ajout ou renommage de ceux-ci doit y être reporté pour qu'il soit intégré au bundle et visible dans `BoiteDocumentation`.
+> **Rappel `bundle_sources.json` :** Les guides manuels ci-dessus sont listés dans la clé `"docs"` de `bundle_sources.json`. Tout ajout ou renommage de ceux-ci doit y être reporté pour qu'il soit intégré au bundle et visible dans `BoiteDocumentation`. La documentation technique auto-générée (référence API, diagrammes de classes et diagrammes de flux) n'est **pas** embarquée dans `dist/runtime.js` ni dans `BoiteDocumentation`.
+
+### Documentation technique auto-générée (API et diagrammes)
+
+- **Version en ligne (dernière release) :** [__DOC_BASE_URL__](__DOC_BASE_URL__)
+  > **Attention (décalage de version) :** La documentation en ligne correspond à la dernière release publiée sur la branche `release`. Elle peut donc présenter un décalage par rapport à la branche `dev` ou si votre copie locale n'est pas à jour.
+- **Consultation et build en local (`dev`) :**
+  1. Installez et vérifiez les dépendances du projet une seule fois : `python scripts/install_deps.py` (installe `requirements-doc.txt` — `mkdocs`, `mkdocs-material` — et vérifie/installe automatiquement `node`, `git` et `gh` si absents ; utilisez `--check` pour vérifier sans installer, `--upgrade` pour mettre à jour ou `--no-gh` pour ignorer `gh`).
+  2. Double-cliquez sur `ouvrir_doc.bat` à la racine du dépôt (ou exécutez `python scripts/serve_doc.py`) pour générer la documentation de façon incrémentale puis l'ouvrir automatiquement dans votre navigateur.
+  3. Pour générer uniquement le site sans serveur : `python scripts/build_docs.py` (options : `--full` pour forcer un rebuild complet, `--max-depth N` pour ajuster la profondeur des diagrammes de flux, `--clean` pour purger le cache, `--output DIR` pour choisir le dossier cible).
+- **Pré-déploiement (`test_prod.py`) :** `python scripts/test_prod.py [--verify]` compile également la documentation complète (`scripts/build_docs.py --full`) et la déploie dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur le dépôt de test (ex. `https://<owner>.github.io/Outiiil-test/doc/`) afin de valider la documentation en conditions réelles avant toute release. Avec `--verify`, le script contrôle aussi la disponibilité et le rendu minimal de la documentation distante.
+- **Déploiement en release :** `python scripts/release.py` lance automatiquement un build complet (`scripts/build_docs.py --full`) et déploie le site généré dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur la branche `release`. Aucun artefact généré (`.doc_cache/`, `.doc_build/`, `doc/`) n'est suivi dans Git sur `dev`.
 
 ---
 
@@ -259,6 +271,7 @@ Pour garantir la robustesse de toute nouvelle fonctionnalité :
 ### 4.2 Conventions de code, architecture et maintenance technique
 - **Héritage direct :** Les classes de paramètres, objets, fonctionnalités, pages et boîtes doivent hériter directement de leur classe mère respective (`ParametreObjetForum`, `ObjetForum`, `FonctionnaliteAlliance`, `Page`, `Boite`).
 - **Enregistrement global :** Toutes les classes sans exception doivent être déclarées via `Utils.register(class NomClasse ...)`. Cela permet au `Logger` d'identifier les classes, tracer les instances et ignorer les membres privés lors de l'instrumentation/sérialisation.
+- **Limitation des logs :** Limitez les ajouts de logs à l'essentiel, et uniquement pour les informations qui ne sont pas déjà couvertes par les logs automatiques du framework (entrée et sortie de fonctions).
 - **Visibilité privée (`#`) :**
   - Dans les classes filles : passez en privé (`#nomMethode`) toutes les méthodes internes (helpers, sous-routines de calcul ou d'affichage) lorsque c'est possible.
   - Dans les classes mères du framework : conservez les méthodes accessibles pour l'héritage et ne passez en `#` que les fonctions très mineures.
@@ -275,6 +288,21 @@ Pour garantir la robustesse de toute nouvelle fonctionnalité :
 - **Normalisation du `SOCLE_HASH` :** Lors du calcul du hash, les URLs, serveurs, dépôts et versions sont normalisés à vide afin qu'un changement de dépôt ou d'URL de déploiement n'invalide pas le socle installé.
 - **Nettoyage des artefacts de release :** `scripts/lib/release_common.py` fournit `cleanup_zip()` (supprime `Outiiil-vX.Y.Z.zip`) et `cleanup_test()` (supprime `Outiiil-test-*.zip`), appelés par `release.py`. `test_prod.py` conserve son zip pour permettre l'installation manuelle lors des tests.
 - **Fallback de documentation :** Si aucune source de documentation n'est disponible dans `BoiteDocumentation`, elle affiche : *« Aucune documentation disponible. Lancez `python scripts/lib/build_bundle.py` puis rechargez la page. »*
+
+### 4.3 Conventions JSDoc et tags pour la documentation automatique
+
+L'extracteur AST (`scripts/doc/extract_docs.js`) génère automatiquement la référence API, les diagrammes de classes Mermaid et les diagrammes de flux dynamiques (`flowchart TD`) à partir du code et des commentaires **JSDoc moderne**.
+
+- **Obligation de création et de maintien :**
+  - Chaque **classe**, **méthode** (publique, protégée et privée `#`), **fonction globale**, **propriété** (statique et d'instance) et **variable/constante déclarée au niveau global ou module** créée ou modifiée doit posséder un bloc JSDoc `/** ... */` comportant une **description** (plus ou moins concise selon sa complexité) et sa signature complète.
+  - Les variables locales internes aux fonctions ou méthodes sont exclues de la description JSDoc (voir ci-dessous pour le typage ponctuel AST).
+  - Lors de toute modification de code (ajout/suppression/renommage de paramètre, changement de type de retour, évolution de comportement, changement de rôle d'une propriété/variable/constante), le bloc JSDoc correspondant doit être mis à jour simultanément.
+- **Tags JSDoc attendus :**
+  - **Classes :** description claire du rôle de la classe (plus ou moins concise selon sa complexité), `@class NomClasse`, `@extends ClasseMere`.
+  - **Méthodes et fonctions :** description (plus ou moins concise selon la complexité), `@param {Type} nom - Description` pour chaque variable en entrée (utiliser `[nom]` ou `[nom=valeur]` pour les paramètres optionnels), `@returns {Type} Description`, `@throws {Type} Description` le cas échéant, ainsi que `@static`, `@async`, `@private`, `@protected`, `@override`.
+  - **Propriétés (statiques et d'instance), variables et constantes globales (ou de niveau module) :** description systématique (plus ou moins concise selon leur complexité), `@type {Type}`, `@const` / `@global`, et `@typedef {Object} NomType` + `@property {Type} champ - Description` pour les structures de données complexes.
+  - **Interactions utilisateur (diagrammes de flux) :** Ajoutez le tag `@sequence Libellé fonctionnel de l'action` juste au-dessus d'un listener UI (`$j(...).onActionSecurisee(...)`, `.on('click', ...)`, `.click(...)`, `.addEventListener(...)`) pour lui attribuer un titre explicite dans les diagrammes de flux générés.
+- **Lisibilité des graphes d'appels AST :** Typage explicite des paramètres (`@param {Commande} cmd`) et, uniquement lorsque nécessaire pour la résolution statique des appels de méthodes sur une variable locale, annotation inline `/** @type {Joueur} */` (sans description obligatoire sur les variables internes aux fonctions/méthodes).
 
 ---
 

@@ -6,3 +6,8 @@
 dist/
 *.pyc
 Outiiil-test-*
+
+# Ignorer les caches et artefacts générés de documentation locale
+.doc_cache/
+.doc_build/
+/doc/

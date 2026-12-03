@@ -8,7 +8,6 @@
 *
 * @class Combat
 * @constructor
-* @extends Rapport
 */
 Utils.register(class Combat {
     constructor(parametres = {}) {

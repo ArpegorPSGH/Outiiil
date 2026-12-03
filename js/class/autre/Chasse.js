@@ -8,7 +8,6 @@
 *
 * @class Chasse
 * @constructor
-* @extends Rapport
 */
 Utils.register(class Chasse {
 

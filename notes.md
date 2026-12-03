@@ -1,6 +1,6 @@
-- Tester en pré-déploiement
-- Parler des bloquages pour transactions à ne pas outrepasser sous peine d'inconsistence dans la doc d'utilisation
-- Parler de limiter les logs à l'essentiel, et uniquement ce qui n'est pas couvert par ceux automatiques, dans la doc développement
-- Ajouter pour tests d'effectuer imédiatement ceux créés ou modifiés suite à une implémentation, indépendamment de la routine anti-régression de commit et release
+- Intégrer dans doc développement ajout de boîtes
+- Intégrer dans doc développement ajout des méthodes d'extension en même temps qu'un nouveau mécanisme du framework
+- Intégrer dans doc développement ajout de fonctionnalité dans boîte lorsque décidé
+- Intégrer dans doc développement ajout de script background lancé depuis le foreground lorsque décidé
 - Intégrer les skills de mattpockoc dans Aperant
-
+- Ajouter dans le readme la procédure pour configurer Aperant avec les settings du projet (via un dossier .aperant?)

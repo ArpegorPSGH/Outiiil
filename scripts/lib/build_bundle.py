@@ -37,6 +37,7 @@ IMAGES_DIST_DIR = os.path.join(DIST_DIR, "images")
 BACKGROUND_PATH = os.path.join(BASE_DIR, "js", "background.js")
 BRIDGE_PATH = os.path.join(BASE_DIR, "js", "bridge.js")
 DEFAULT_UPDATE_URL = "https://arpegorpsgh.github.io/Outiiil/dist/"
+DEFAULT_DOC_URL = "https://arpegorpsgh.github.io/Outiiil/doc/"
 
 def normalize_js(code):
     """Normalize JavaScript code by removing comments, excess whitespace, and semicolons.
@@ -162,7 +163,7 @@ def compute_socle_hash(version):
     return hasher.hexdigest()
 
 
-def build_dist(override_version=None, override_update_url=None):
+def build_dist(override_version=None, override_update_url=None, override_doc_url=None):
     """
     Build du runtime dans dist/.
 
@@ -171,6 +172,8 @@ def build_dist(override_version=None, override_update_url=None):
         override_update_url   : DEPRECATED — no longer used. The socle hash is now
                                 URL-agnostic (server constants are normalized to ''),
                                 so test/prod builds produce identical hashes.
+        override_doc_url      : si fourni, URL de base de la doc en ligne substituée
+                                au placeholder __DOC_BASE_URL__ dans les guides embarqués.
     """
     print(f"[Outiiil Builder] Répertoire racine : {BASE_DIR}")
     if not os.path.exists(MANIFEST_PATH):
@@ -245,6 +248,7 @@ def build_dist(override_version=None, override_update_url=None):
     docs_list = []
     docs_texts = {}
     doc_files_to_build = cfg.get("docs", [])
+    doc_base_url = override_doc_url or DEFAULT_DOC_URL
 
     for rel in doc_files_to_build:
         src_md = os.path.join(BASE_DIR, rel)
@@ -256,6 +260,7 @@ def build_dist(override_version=None, override_update_url=None):
             except Exception as e:
                 print(f"Avertissement : Lecture du markdown impossible ({rel}) : {e}", file=sys.stderr)
                 continue
+            md_text = md_text.replace("__DOC_BASE_URL__", doc_base_url)
             docs_texts[rel] = md_text
             # Titre = premier H1 markdown (source unique de vérité du titre).
             h1 = re.search(r'(?m)^#{1}\s+(.+?)(?:\s+#+)?\s*$', md_text)
@@ -392,5 +397,9 @@ if __name__ == "__main__":
     parser.add_argument("--update-url", default=None,
                         help="Override BASE_UPDATE_URL for socle hash computation "
                              "(default: production URL, used for test builds)")
+    parser.add_argument("--doc-url", default=None,
+                        help="Override l'URL de base de la doc en ligne "
+                             "(substituée au placeholder __DOC_BASE_URL__ dans les guides)")
     args = parser.parse_args()
-    build_dist(override_version=args.version, override_update_url=args.update_url)
+    build_dist(override_version=args.version, override_update_url=args.update_url,
+               override_doc_url=args.doc_url)

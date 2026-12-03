@@ -4,23 +4,25 @@ scripts/test_prod.py
 Test pré-déploiement : simule le workflow de release mais sur un repo/branche de test,
 SANS créer de tag Git, de release GitHub, ni pousser de code source.
 
-Le script se concentre sur la partie "runtime dynamique" :
+Le script se concentre sur le déploiement simulé en conditions réelles :
   - Build du runtime (version suffixée)
-  - Déploiement de dist/ sur le repo secondaire (GitHub Pages)
+  - Génération complète de la documentation (MkDocs + diagrammes AST)
+  - Déploiement de dist/ et doc/ (+ .nojekyll) sur le repo secondaire (GitHub Pages)
   - Génération d'un socle zip en mode production (DEV_MODE=false) pointant vers le repo de test
 
 Contrairement à release.py, aucune branche de code source n'est poussée : le code
-est build localement depuis le commit courant, et seul dist/ est déployé.
+est build localement depuis le commit courant, et seuls dist/ et doc/ sont déployés.
 
 Workflow :
   1. Vérifie que le répertoire Git est propre.
   2. Calcule une version de test (Chrome-valide, basée sur le SHA du commit).
   3. Compile le runtime via build_bundle.py (--version <test_version>).
   4. Vérifie localement la cohérence sha256 de dist/.
-   5. Déploie dist/ sur la branche test du repo secondaire (GitHub Pages).
-  6. Génère l'archive zip socle avec DEV_MODE=false et BASE_UPDATE_URL=test.
-  7. (Optionnel) Vérifie la cohérence sha256 du déploiement distant.
-  8. Nettoie dist/ localement.
+  5. Génère la documentation complète via build_docs.py --full.
+  6. Déploie dist/ et doc/ (+ .nojekyll) sur la branche test du repo secondaire (GitHub Pages).
+  7. Génère l'archive zip socle avec DEV_MODE=false et BASE_UPDATE_URL=test.
+  8. (Optionnel) Vérifie la cohérence sha256 du déploiement distant et la disponibilité de la doc.
+  9. Nettoie dist/ localement.
 
 Prérequis :
   - Un repo secondaire GitHub (ex: Outiiil-test) avec GitHub Pages activé sur
@@ -142,7 +144,7 @@ def make_test_version(prod_version):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Test pré-déploiement : build + déploiement dist/ + zip socle sur un repo de test.",
+        description="Test pré-déploiement : build + déploiement dist/ et doc/ + zip socle sur un repo de test.",
     )
     parser.add_argument("--test-repo", default="Outiiil-test",
                         help="Nom du repo secondaire pour GitHub Pages (default: Outiiil-test)")
@@ -197,25 +199,32 @@ def main():
     test_repo_name = args.test_repo
     test_remote_url = f"https://github.com/{owner}/{test_repo_name}.git"
     test_github_pages_url = f"https://{owner}.github.io/{test_repo_name}/dist/"
+    test_doc_url = f"https://{owner}.github.io/{test_repo_name}/doc/"
 
     print(f"[*] Repo principal  : {owner}/{repo}")
     print(f"[*] Repo test       : {owner}/{test_repo_name}")
     print(f"[*] URL GitHub Pages: {test_github_pages_url}")
+    print(f"[*] URL Doc test    : {test_doc_url}")
     print(f"[*] Branche dist    : {args.test_branch} (repo {test_repo_name})")
 
     # 4. Build du runtime (version de test)
     print(f"\n[*] Compilation du runtime (version {test_version})...")
-    rc.build_runtime(ctx, version=test_version, update_url=test_github_pages_url)
+    rc.build_runtime(ctx, version=test_version, update_url=test_github_pages_url,
+                     doc_url=test_doc_url)
 
     # 5. Vérification locale sha256
     computed_hash = rc.compute_dist_sha256(ctx)
 
-    # 6. Déploiement dist/ sur le repo secondaire
-    print(f"\n[*] Déploiement de dist/ sur {args.test_branch} ({test_repo_name})...")
+    # 5b. Génération complète de la documentation dans .doc_build/site/
+    rc.build_documentation(ctx, full=True, doc_url=test_doc_url)
+
+    # 6. Déploiement dist/ + doc/ sur le repo secondaire
+    print(f"\n[*] Déploiement de dist/ et doc/ sur {args.test_branch} ({test_repo_name})...")
     try:
         commit_hash = rc.deploy_dist_to_branch(
             ctx, args.test_branch, test_remote_url,
             commit_message=f"Test deploy {test_version}",
+            include_doc=True,
         )
     except SystemExit:
         print(f"[!] Erreur : Le clone du repo '{test_repo_name}' a échoué.", file=sys.stderr)
@@ -224,7 +233,7 @@ def main():
         rc.cleanup_dist(ctx)
         sys.exit(1)
 
-    print(f"  -> dist/ déployé sur {test_remote_url} ({args.test_branch}).")
+    print(f"  -> dist/ et doc/ déployés sur {test_remote_url} ({args.test_branch}).")
     if commit_hash:
         print(f"  -> Commit distant : {commit_hash}")
 
@@ -247,7 +256,11 @@ def main():
         print(f"    (version={test_version}, sha256={computed_hash[:16]}...)")
         ok = rc.verify_deployment(ctx, test_github_pages_url, test_version, computed_hash)
         if not ok:
-            print("[!] Incohérence détectée — le CDN peut ne pas avoir propagé.", file=sys.stderr)
+            print("[!] Incohérence détectée sur dist/ — le CDN peut ne pas avoir propagé.", file=sys.stderr)
+        print(f"\n[*] Vérification de la documentation déployée sur {test_doc_url}...")
+        ok_doc = rc.verify_doc_deployment(ctx, test_doc_url)
+        if not ok_doc:
+            print("[!] Documentation distante non vérifiée — GitHub Pages peut encore être en cours de déploiement.", file=sys.stderr)
 
     # 9. Nettoyage
     if not args.keep_dist:
@@ -262,7 +275,9 @@ def main():
     print(f"  - version test : {test_version}")
     print(f"  - zip socle    : {zip_filename}")
     print(f"  - URL runtime  : {test_github_pages_url}")
+    print(f"  - doc en ligne : {test_doc_url}")
     print("  -> Installez le zip socle dans Chrome (mode développeur) pour tester.")
+    print("  -> Vérifiez également le rendu de la doc en ligne ci-dessus.")
     print("=" * 55)
 
 

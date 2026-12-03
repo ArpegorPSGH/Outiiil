@@ -24,7 +24,8 @@ La pipeline repose sur une séparation entre tests rapides réguliers et tests E
    - Vérification syntaxique Python (`py_compile`), validation JSON (`manifest.json`, `bundle_sources.json`), linting JS (ESLint) et génération du bundle (`build_bundle.py`).
 
 5. **Flux d'exécution selon le contexte** :
-   - **Vérification régulière (mode dev)** : Validation statique + Build dev (`build_bundle.py`) → Tests unitaires (fonctions pures) → Tests d'analyse et d'intégration DOM sur le dernier `tests/.live-cache/` capturé. Rapide, exécutable fréquemment en local.
+   - **Vérification immédiate post-implémentation (mode dev)** : Exécuter immédiatement les tests de vérification régulière créés ou modifiés suite à une implémentation.
+   - **Vérification régulière (mode dev)** : Exécutée généralement avant un commit. Validation statique + Build dev (`build_bundle.py`) → Tests unitaires (fonctions pures) → Tests d'analyse et d'intégration DOM sur le dernier `tests/.live-cache/` capturé. Rapide, exécutable fréquemment en local.
    - **Test avant release (mode prod)** : Validation statique + Build prod / pré-déploiement (`test_prod.py` / socle prod) → Tests unitaires → Suite E2E complète sur Fourmizzz sur l'ensemble des navigateurs supportés (desktop et smartphone), mettant à jour `tests/.live-cache/` → Tests d'analyse/DOM sur le cache fraîchement capturé → Si tout passe, lancement de `scripts/release.py`.
 
 ## Plan d'Implémentation

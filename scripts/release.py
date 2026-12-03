@@ -294,7 +294,7 @@ def main():
     # Le résultat du check du socle est réutilisé plus bas pour décider de la création du zip.
     socle_a_changer, raison_socle, latest_version_check = _check_release_conditions(version)
 
-    # 3. Compilation du runtime dans dist/
+    # 3. Compilation du runtime dans dist/ et génération de la documentation
     rc.build_runtime(ctx)
 
     if not os.path.exists(DIST_DIR) or not os.path.exists(os.path.join(DIST_DIR, "version.json")):
@@ -303,6 +303,9 @@ def main():
 
     # Vérification locale de cohérence sha256 avant déploiement
     computed_hash = rc.compute_dist_sha256(ctx)
+
+    # 3b. Génération complète de la documentation dans .doc_build/site/
+    rc.build_documentation(ctx, full=True)
 
     # 4. Génération de l'archive zip (uniquement si le socle a changé)
     # (Le check du socle a été effectué avant le build dans _check_release_conditions.)
@@ -320,20 +323,24 @@ def main():
         print(f"[*] Le socle n'a pas changé ({raison_socle}) : archive zip et release GitHub sautées, "
               f"push de la distribution sur release uniquement.")
 
-    # 5. Déploiement sur release
+    # 5. Déploiement sur release (dist/ + doc/)
     remote_url = rc.get_remote_url()
-    print(f"[*] Déploiement du runtime sur '{BRANCH_RELEASE}' (remote : {remote_url})...")
+    print(f"[*] Déploiement du runtime et de la documentation sur '{BRANCH_RELEASE}' (remote : {remote_url})...")
 
     commit_hash = rc.deploy_dist_to_branch(
         ctx, BRANCH_RELEASE, remote_url,
         commit_message=f"Release {version}",
+        include_doc=True,
     )
     print(f"[*] release commit : {commit_hash}")
 
-    # Vérification de cohérence dist après déploiement
+    # Vérification de cohérence dist et doc après déploiement
     if not rc.verify_deployment(ctx, ctx.update_url, version, computed_hash):
         print("[!] Déploiement release incohérent côté distant ; la release continue, "
               "mais l'incohérence sera détectée au runtime.", file=sys.stderr)
+    if not rc.verify_doc_deployment(ctx, ctx.doc_url):
+        print("[!] Documentation distante non vérifiée après release (propagation CDN possible).",
+              file=sys.stderr)
 
     # 6. Création (ou re-création en force) du tag Git (uniquement si le socle a changé)
     if socle_a_changer:
@@ -367,7 +374,8 @@ def main():
 
     print("========================================")
     print(f" Release {version} terminée avec succès !")
-    print(f" - {BRANCH_RELEASE:<12}: runtime déployé + tag {tag_name}")
+    print(f" - {BRANCH_RELEASE:<12}: runtime + doc déployés + tag {tag_name}")
+    print(f" - doc en ligne: {ctx.doc_url}")
     print(f" - artefact    : {zip_filename or '(none - socle inchangé)'}")
     print(f" - branche     : reste sur {branche_origine} en mode DEV")
     print("========================================")

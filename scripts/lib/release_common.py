@@ -30,11 +30,14 @@ import zipfile
 # __file__ est scripts/lib/release_common.py → remonter 3 niveaux pour atteindre la racine du projet
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# URL de base de la documentation en ligne (prod par défaut, test pour test_prod.py)
+DEFAULT_DOC_URL = "https://arpegorpsgh.github.io/Outiiil/doc/"
+
 
 class ReleaseContext:
     """Contexte partagé entre prod (release.py) et test (test_prod.py)."""
 
-    def __init__(self, update_url=None, test_repo=None):
+    def __init__(self, update_url=None, test_repo=None, doc_url=None):
         self.base_dir = BASE_DIR
         self.manifest_path = os.path.join(BASE_DIR, "manifest.json")
         self.background_path = os.path.join(BASE_DIR, "js", "background.js")
@@ -42,10 +45,14 @@ class ReleaseContext:
         self.dist_dir = os.path.join(BASE_DIR, "dist")
         self.images_dir = os.path.join(BASE_DIR, "images")
         self.build_script = os.path.join(BASE_DIR, "scripts", "lib", "build_bundle.py")
+        self.doc_build_script = os.path.join(BASE_DIR, "scripts", "build_docs.py")
+        self.doc_site_dir = os.path.join(BASE_DIR, ".doc_build", "site")
 
         # URL de mise à jour distante (prod par défaut, test pour test_prod.py)
         self.update_url = update_url or "https://arpegorpsgh.github.io/Outiiil/dist/"
         self.test_repo = test_repo or "Outiiil-test"
+        # URL de base de la doc en ligne (prod par défaut, test pour test_prod.py)
+        self.doc_url = doc_url or DEFAULT_DOC_URL
 
 
 # --------------------------------------------------------------------------- #
@@ -242,10 +249,10 @@ def get_changed_files_since_tag(tag=None):
 def verifier_git_propre(ctx, ignore_dist=True, extra_ignores=None):
     """
     Vérifie que le répertoire Git est propre.
-    Par défaut, ignore les modifications du dossier dist/ (qui est généré).
+    Par défaut, ignore les modifications du dossier dist/ et des dossiers de build/cache doc.
     """
     status = run_cmd("git status --porcelain")
-    ignores = [" dist/"]
+    ignores = [" dist/", " .doc_cache/", " .doc_build/", " doc/"]
     if extra_ignores:
         ignores.extend(extra_ignores)
     lines = [
@@ -289,17 +296,20 @@ def read_manifest(ctx):
 #  Build
 # --------------------------------------------------------------------------- #
 
-def build_runtime(ctx, version=None, update_url=None):
+def build_runtime(ctx, version=None, update_url=None, doc_url=None):
     """
     Build du runtime via build_bundle.py.
     Si version est fournie, build_bundle.py l'utilise à la place du manifeste.
     Si update_url est fournie, build_bundle.py l'utilise pour le calcul du socle_hash.
+    Si doc_url est fournie, build_bundle.py l'utilise pour l'URL de doc embarquée.
     """
     cmd = f'python "{ctx.build_script}"'
     if version:
         cmd += f' --version "{version}"'
     if update_url:
         cmd += f' --update-url "{update_url}"'
+    if doc_url:
+        cmd += f' --doc-url "{doc_url}"'
     print(f"[*] Compilation du runtime{' (' + version + ')' if version else ''}...")
     run_cmd(cmd)
 
@@ -308,6 +318,26 @@ def build_runtime(ctx, version=None, update_url=None):
         sys.exit(1)
     if not os.path.exists(os.path.join(ctx.dist_dir, "version.json")):
         print("Erreur : version.json absent après compilation.", file=sys.stderr)
+        sys.exit(1)
+
+
+def build_documentation(ctx, full=True, doc_url=None):
+    """
+    Génère la documentation statique et dynamique via scripts/build_docs.py
+    dans .doc_build/site/.
+    Si doc_url est fournie, elle est utilisée pour l'URL de doc en ligne
+    (ex. URL du repo de test pour test_prod.py).
+    """
+    cmd = f'"{sys.executable}" "{ctx.doc_build_script}"'
+    if full:
+        cmd += " --full"
+    if doc_url:
+        cmd += f' --doc-url "{doc_url}"'
+    print("[*] Génération de la documentation (MkDocs + diagrammes AST)...")
+    run_cmd(cmd)
+
+    if not os.path.exists(os.path.join(ctx.doc_site_dir, "index.html")):
+        print("Erreur : La génération de la documentation a échoué (index.html absent).", file=sys.stderr)
         sys.exit(1)
 
 
@@ -497,18 +527,19 @@ def generate_zip_socle(ctx, version, dev_mode, update_url, zip_path, github_repo
 #  Deployment to a Git branch
 # --------------------------------------------------------------------------- #
 
-def deploy_dist_to_branch(ctx, branch, remote_url, commit_message=None):
+def deploy_dist_to_branch(ctx, branch, remote_url, commit_message=None, include_doc=False):
     """
-    Déploie le contenu de dist/ sur une branche Git distante.
+    Déploie le contenu de dist/ (et optionnellement doc/ + .nojekyll) sur une branche Git distante.
 
     Clone la branche distante (ou crée un orphan si inexistante), copie dist/
-    dedans, commit et push.
+    (et doc/ si include_doc=True) dedans, commit et push.
 
     Args:
         ctx           : ReleaseContext
         branch        : str — nom de la branche cible (ex: 'release' ou 'test')
         remote_url    : str — URL du remote Git
         commit_message: str — message de commit (optionnel)
+        include_doc   : bool — si True, déploie aussi doc/ (depuis .doc_build/site) et .nojekyll
 
     Returns:
         str — hash du commit (ou de l'ancien commit si aucun changement)
@@ -531,6 +562,18 @@ def deploy_dist_to_branch(ctx, branch, remote_url, commit_message=None):
         if os.path.exists(dest_dist):
             shutil.rmtree(dest_dist)
         shutil.copytree(ctx.dist_dir, dest_dist)
+
+        # Copier doc/ → temp_gh_dir/doc/ (+ .nojekyll à la racine pour GitHub Pages)
+        if include_doc and os.path.isdir(ctx.doc_site_dir):
+            dest_doc = os.path.join(temp_gh_dir, "doc")
+            if os.path.exists(dest_doc):
+                shutil.rmtree(dest_doc)
+            shutil.copytree(ctx.doc_site_dir, dest_doc)
+
+            nojekyll_path = os.path.join(temp_gh_dir, ".nojekyll")
+            if not os.path.exists(nojekyll_path):
+                with open(nojekyll_path, "w", encoding="utf-8") as f:
+                    f.write("")
 
         # Commit & push
         run_cmd("git add -A", cwd=temp_gh_dir)
@@ -648,6 +691,82 @@ def verify_deployment(ctx, base_url, version, expected_sha256,
             return False
 
         print(f"[*] Vérification différée de {retry_interval_seconds}s pour laisser le CDN se propager...")
+        time.sleep(retry_interval_seconds)
+
+
+def verify_doc_deployment(ctx, doc_url, max_wait_seconds=60, retry_interval_seconds=15):
+    """
+    Vérifie la disponibilité et l'intégrité minimale de la documentation déployée
+    sur GitHub Pages (index.html, index de recherche JSON et script Mermaid).
+
+    Args:
+        ctx                    : ReleaseContext
+        doc_url                : str — URL racine de la doc (ex: https://.../doc/)
+        max_wait_seconds       : int — durée max d'attente pour la propagation CDN
+        retry_interval_seconds : int — intervalle entre tentatives
+
+    Returns:
+        bool — True si la documentation répond correctement, False sinon.
+    """
+    if not doc_url.endswith("/"):
+        doc_url += "/"
+
+    start = time.time()
+    while True:
+        problems = []
+        cache_buster = str(int(time.time() * 1000))
+
+        # 1. Vérifier index.html
+        try:
+            req = urllib.request.Request(
+                doc_url + "index.html?_t=" + cache_buster,
+                headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+            )
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                html = resp.read().decode("utf-8", errors="replace")
+            if resp.status != 200 or "Outiiil" not in html:
+                problems.append("index.html invalide ou incomplet")
+        except Exception as e:
+            problems.append(f"impossible de lire {doc_url}index.html: {e}")
+
+        # 2. Vérifier search/search_index.json (généré par MkDocs Material)
+        if not problems:
+            try:
+                req = urllib.request.Request(
+                    doc_url + "search/search_index.json?_t=" + cache_buster,
+                    headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+                )
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    search_data = json.loads(resp.read().decode("utf-8"))
+                if not isinstance(search_data, dict) or "docs" not in search_data:
+                    problems.append("search_index.json invalide")
+            except Exception as e:
+                problems.append(f"impossible de lire search/search_index.json: {e}")
+
+        # 3. Vérifier assets/mermaid-init.js
+        if not problems:
+            try:
+                req = urllib.request.Request(
+                    doc_url + "assets/mermaid-init.js?_t=" + cache_buster,
+                    headers={"Cache-Control": "no-cache", "Pragma": "no-cache"},
+                )
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    js_txt = resp.read().decode("utf-8", errors="replace")
+                if "mermaid" not in js_txt:
+                    problems.append("assets/mermaid-init.js invalide")
+            except Exception as e:
+                problems.append(f"impossible de lire assets/mermaid-init.js: {e}")
+
+        if not problems:
+            print(f"[*] Documentation distante vérifiée avec succès : {doc_url}")
+            return True
+
+        elapsed = time.time() - start
+        if elapsed >= max_wait_seconds:
+            print(f"[!] Documentation distante indisponible ou incohérente : {'; '.join(problems)}.", file=sys.stderr)
+            return False
+
+        print(f"[*] Vérification doc différée de {retry_interval_seconds}s pour laisser GitHub Pages se propager...")
         time.sleep(retry_interval_seconds)
 
 

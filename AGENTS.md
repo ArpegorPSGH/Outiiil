@@ -4,8 +4,21 @@
 
 ### Python syntax check
 ```bash
-python -m py_compile scripts/lib/build_bundle.py scripts/release.py scripts/test_prod.py scripts/lib/release_common.py scripts/rollback.py
+python -m py_compile scripts/install_deps.py scripts/lib/build_bundle.py scripts/release.py scripts/test_prod.py scripts/lib/release_common.py scripts/rollback.py scripts/build_docs.py scripts/serve_doc.py
 ```
+
+### Install dependencies
+```bash
+python scripts/install_deps.py
+```
+Installs `requirements-doc.txt` (`mkdocs`, `mkdocs-material`) and automatically installs/verifies `node`, `git`, and optional `gh` via the OS package manager (`winget`/`choco`/`scoop`, `brew`, `apt-get`/`dnf`/`pacman`...). Use `--check` to verify without installing.
+
+### Build & serve technical documentation (dev)
+```bash
+python scripts/build_docs.py
+python scripts/serve_doc.py
+```
+Requires `python scripts/install_deps.py` (`mkdocs`, `mkdocs-material`, `node` in `PATH`). Uses AST cache in `.doc_cache/` and outputs the static site to `.doc_build/site/` (both gitignored). Use `--full` for a full non-dirty rebuild, or double-click `ouvrir_doc.bat`.
 
 ### Build the runtime bundle (dev)
 ```bash
@@ -37,7 +50,7 @@ python scripts/release.py
 ```bash
 python scripts/test_prod.py [--verify] [--test-repo Outiiil-test]
 ```
-Simulates the full release workflow on a **test branch/repo** without creating a Git tag or GitHub release. Generates a production-mode zip socle (`DEV_MODE=false`) pointing to the test branch, and deploys `dist/` to a secondary GitHub repo (default: `Outiiil-test`) with GitHub Pages enabled. Requires a secondary repo with GitHub Pages configured on its `test` branch.
+Simulates the full release workflow on a **test branch/repo** without creating a Git tag or GitHub release. Generates a production-mode zip socle (`DEV_MODE=false`) pointing to the test branch, builds the full documentation, and deploys both `dist/` and `doc/` (with `.nojekyll`) to a secondary GitHub repo (default: `Outiiil-test`) with GitHub Pages enabled. Requires a secondary repo with GitHub Pages configured on its `test` branch.
 
 ### Rollback (revert to previous version)
 ```
