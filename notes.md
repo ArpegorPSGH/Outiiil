@@ -1,5 +1,3 @@
-- Intégrer dans doc développement ajout de boîtes
-- Intégrer dans doc développement ajout des méthodes d'extension en même temps qu'un nouveau mécanisme du framework
 - Intégrer dans doc développement ajout de fonctionnalité dans boîte lorsque décidé
 - Intégrer dans doc développement ajout de script background lancé depuis le foreground lorsque décidé
 - Intégrer les skills de mattpockoc dans Aperant

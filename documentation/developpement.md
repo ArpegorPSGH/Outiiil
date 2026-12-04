@@ -15,7 +15,7 @@ Toute évolution du code doit s'accompagner du maintien à jour de **l'ensemble 
 - **`documentation/fonctionnement.md`** : Mettre à jour si l'architecture interne, les mécanismes de stockage/synchronisation ou les workflows techniques changent.
 - **`documentation/utilisation.md`** : Mettre à jour dès qu'une fonctionnalité visible par l'utilisateur est ajoutée, modifiée ou supprimée.
 - **`documentation/installation.md`** : Mettre à jour si la procédure d'installation/mise à jour, les permissions ou la compatibilité navigateur changent.
-- **Commentaires JSDoc des sources (`js/`) :** Créer et maintenir à jour la description et la signature JSDoc de **toutes** les classes, méthodes, fonctions (paramètres d'entrée inclus), propriétés (statiques et d'instance), ainsi que des variables et constantes globales ou de niveau module (voir section 4.3).
+- **Commentaires JSDoc des sources (`js/`) :** Créer et maintenir à jour la description et la signature JSDoc de **toutes** les classes, méthodes, fonctions (paramètres d'entrée inclus), propriétés (statiques et d'instance), ainsi que des variables et constantes globales ou de niveau module (voir section 4.3). Le code doit par ailleurs être **extensivement commenté** (commentaires inline expliquant le *quoi* à haut niveau de chaque bloc et le *pourquoi* des logiques non triviales ; voir section 4.4).
 
 > **Rappel `bundle_sources.json` :** Les guides manuels ci-dessus sont listés dans la clé `"docs"` de `bundle_sources.json`. Tout ajout ou renommage de ceux-ci doit y être reporté pour qu'il soit intégré au bundle et visible dans `BoiteDocumentation`. La documentation technique auto-générée (référence API, diagrammes de classes et diagrammes de flux) n'est **pas** embarquée dans `dist/runtime.js` ni dans `BoiteDocumentation`.
 
@@ -137,6 +137,41 @@ La déclaration d'une nouvelle section ne nécessite aucune création manuelle d
 
 - **Boîte (`Boite`) :** Créez une classe dans `js/class/boite/` héritant directement de `Boite`, enregistrez-la avec `Utils.register(...)` et ajoutez-la dans `bundle_sources.json`.
 - **Gestionnaire :** Tout nouveau gestionnaire doit hériter d'`ObjetForum`, déclarer sa section dans `LOCATION_HISTORY`, être instancié dans `initialiserFrameworkGlobal()` (`js/main.js`), et être ajouté dans `bundle_sources.json`.
+
+### 1.9 Intégrer une nouvelle boîte (dock + page)
+
+Une boîte peut être ouverte depuis le **dock** (barre d'outils globale, présente sur toutes les pages) ou depuis une **page** (bouton ou action spécifique à une page). Suivez les étapes ci-dessous.
+
+#### Étapes communes
+
+1. Créez la classe dans `js/class/boite/` héritant directement de `Boite`, enregistrée via `Utils.register(...)`.
+2. Appelez `super(id, titre, contenuHtml)` dans le constructeur avec un `id` DOM unique (préfixe `o_boite<Nom>`), un titre lisible et le HTML racine de la boîte (structure `.o_tabs` si la boîte comporte des onglets).
+3. Surchargez `async afficher()` : appelez d'abord `await super.afficher()`, qui retourne `true` uniquement à la **première** création de la boîte dans le DOM. Placez dans le bloc `if (await super.afficher()) { ... }` l'initialisation des onglets, des composants DataTables, des styles (`css()`) et des événements (`event()`), afin que cette initialisation ne s'exécute qu'une seule fois.
+4. Surchargez `css()` (appelez `super.css()` puis appliquez les styles propres à la boîte) et, si nécessaire, `event()` (appelez `super.event()` pour conserver la fermeture via `.o_close`).
+5. Ajoutez le fichier dans `bundle_sources.json` (clé `"js"`, dans l'ordre de chargement, après `Boite.js` et `Dock.js`).
+
+#### Intégration au dock (barre d'outils globale)
+
+1. Dans `js/class/framework/Dock.js` :
+   - ajoutez un `<div id="o_toolbarItemN" class="o_toolbarItem" title="…"><span id="o_item<Nom>"/></div>` dans `this._html` (numérotation `N` incrémentale) ;
+   - instanciez la boîte dans le constructeur : `this._boite<Nom> = new Boite<Nom>();` ;
+   - ajoutez un `case "o_item<Nom>": await this._boite<Nom>.afficher(); break;` dans le `switch` du listener `.o_toolbarItem.click(...)`.
+2. Le dock est instancié automatiquement par `initialiserFrameworkGlobal()` (`js/main.js`) via `new Dock().afficher()`. Si la boîte doit être affichée d'emblée (sans clic), instanciez-la et appelez `await …afficher()` dans `initialiserFrameworkGlobal()` (comme `BoiteComptePlus` et `BoiteRadar`).
+
+#### Intégration à une page
+
+1. Ajoutez un bouton Déclencheur dans le HTML / le rendu de la `Page` concernée (ou une méthode de `FONCTIONNALITES`).
+2. Liez le clic via `onActionSecurisee` (voir section 3) ou un listener dédié, puis appelez `await maBoite.afficher()`.
+3. Conservez une référence à l'instance (propriété d'instance de la page ou variable globale `window.maBoite`) si d'autres actions doivent y accéder.
+
+### 1.10 Documenter tout nouveau mécanisme du framework
+
+Tout ajout d'un **nouveau mécanisme** dans le framework (nouveau type de classe, nouvelle API de `ObjetForum`, nouveau hook, nouveau cycle de vie, nouvelle propriété statique de configuration, etc.) doit s'accompagner de la **documentation de son utilisation et de son extension**, au même titre que les procédures d'ajout de sections/pages/fonctionnalités/objets/paramètres/attributs/boîtes ci-dessus :
+
+- décrivez le rôle du mécanisme et son point d'entrée ;
+- documentez comment l'**utiliser** (exemple minimal) et comment l'**étendre/surcharger** dans les classes filles ;
+- précisez les propriétés statiques de configuration associées (nom, type, valeur par défaut, caractère obligatoire ou optionnel) ;
+- mettez à jour la section correspondante de `documentation/developpement.md` et `documentation/fonctionnement.md` et, si le mécanisme est visible côté utilisateur, de `documentation/utilisation.md`.
 
 ---
 
@@ -272,9 +307,10 @@ Pour garantir la robustesse de toute nouvelle fonctionnalité :
 - **Héritage direct :** Les classes de paramètres, objets, fonctionnalités, pages et boîtes doivent hériter directement de leur classe mère respective (`ParametreObjetForum`, `ObjetForum`, `FonctionnaliteAlliance`, `Page`, `Boite`).
 - **Enregistrement global :** Toutes les classes sans exception doivent être déclarées via `Utils.register(class NomClasse ...)`. Cela permet au `Logger` d'identifier les classes, tracer les instances et ignorer les membres privés lors de l'instrumentation/sérialisation.
 - **Limitation des logs :** Limitez les ajouts de logs à l'essentiel, et uniquement pour les informations qui ne sont pas déjà couvertes par les logs automatiques du framework (entrée et sortie de fonctions).
-- **Visibilité privée (`#`) :**
-  - Dans les classes filles : passez en privé (`#nomMethode`) toutes les méthodes internes (helpers, sous-routines de calcul ou d'affichage) lorsque c'est possible.
-  - Dans les classes mères du framework : conservez les méthodes accessibles pour l'héritage et ne passez en `#` que les fonctions très mineures.
+- **Visibilité et encapsulation :** Le projet distingue trois niveaux de visibilité (`private`, `protected`, `public`), détaillés à la section 4.4.
+  - **Privé (`#` + `@private`) :** dans les classes filles, passez en privé (`#nomMethode`) toutes les méthodes internes (helpers, sous-routines de calcul ou d'affichage) ; dans les classes mères du framework, ne passez en privé que les fonctions internes très mineures, non utilisées par les héritières.
+  - **Protégé (`_` + `@protected`) :** convention uniquement (aucune barrière runtime), réservée aux membres destinés à l'héritage ; le préfixe `_` est systématique.
+  - **Public :** tout le reste, par défaut (ni `#`, ni `_`, ni tag).
 - **Accès au forum :**
   - Ne créez jamais un `ObjetForum` destiné à accéder au forum en dehors d'une `FonctionnaliteAlliance`, d'un autre `ObjetForum` (via `objetsForumContenus`) ou de `initialiserFrameworkGlobal()` (pour les objets globaux).
   - Ne manipulez jamais les sujets/messages directement avec `AccesForum` : passez toujours par les méthodes de `ObjetForum`.
@@ -303,6 +339,47 @@ L'extracteur AST (`scripts/doc/extract_docs.js`) génère automatiquement la ré
   - **Propriétés (statiques et d'instance), variables et constantes globales (ou de niveau module) :** description systématique (plus ou moins concise selon leur complexité), `@type {Type}`, `@const` / `@global`, et `@typedef {Object} NomType` + `@property {Type} champ - Description` pour les structures de données complexes.
   - **Interactions utilisateur (diagrammes de flux) :** Ajoutez le tag `@sequence Libellé fonctionnel de l'action` juste au-dessus d'un listener UI (`$j(...).onActionSecurisee(...)`, `.on('click', ...)`, `.click(...)`, `.addEventListener(...)`) pour lui attribuer un titre explicite dans les diagrammes de flux générés.
 - **Lisibilité des graphes d'appels AST :** Typage explicite des paramètres (`@param {Commande} cmd`) et, uniquement lorsque nécessaire pour la résolution statique des appels de méthodes sur une variable locale, annotation inline `/** @type {Joueur} */` (sans description obligatoire sur les variables internes aux fonctions/méthodes).
+
+### 4.4 Conventions de visibilité, de nommage et de commentaire
+
+#### Visibilité (`private` / `protected` / `public`)
+
+JavaScript ne fournit qu'une seule barrière de visibilité réellement *enforced* : le champ/méthode privé `#` (ES2022). `protected` et `public` relèvent donc de **conventions**. Les trois niveaux sont combinés avec les tags JSDoc (section 4.3), qui font foi pour la documentation générée par `scripts/doc/extract_docs.js` :
+
+| Niveau | Mécanisme | Barrière runtime | Tag JSDoc | Nommage |
+|---|---|---|---|---|
+| **private** | `#` natif | ✅ inaccessible hors classe | `@private` | `camelCase` après `#` (`#calculerArmes`) |
+| **protected** | convention (pas de `#`) | ❌ aucune | `@protected` | `camelCase` **préfixé `_`** (`_sansEcraserDonneesInitiales`) |
+| **public** | défaut (ni `#` ni `_`) | ✅ accessible | *(aucun tag)* | `camelCase` (`executerTransaction`) |
+
+Règles :
+- Le `#` est la **seule** visibilité réellement appliquée : il est réservé au privé strict et ne peut **pas** être surchargé par les classes filles.
+- Tout membre `@protected` **doit** porter le préfixe `_`.
+- `protected` étant une simple convention, ne jamais s'y fier pour masquer une donnée sensible : utiliser `#`.
+- Les tags `@private` / `@protected` sont **obligatoires** sur les membres concernés : l'extracteur AST s'appuie dessus (et sur le `#`) pour classer la visibilité dans la documentation.
+
+#### Nommage
+
+| Élément | Convention | Exemple |
+|---|---|---|
+| Classes | `PascalCase` | `GestionnaireDroits`, `FonctionnaliteAlliance` |
+| Méthodes et fonctions | `camelCase` | `chargerDonneesMembre`, `verifierConditionsInitiales` |
+| Propriétés et variables d'instance | `camelCase` (préfixe `_` si `@protected`) | `utiliserExport`, `_valeur` |
+| Constantes et configuration déclarative statique | `UPPER_SNAKE_CASE` | `VERSION_LOGIQUE`, `ATTRIBUTS_OBJET`, `NIVEAU_DROIT_OUTIIIL_REQUIS` |
+| Propriétés statiques de configuration (valeur par défaut non `null`) | `UPPER_SNAKE_CASE` | `STRING_RESTRICTION`, `FONCTIONNALITES` |
+| Booléens | préfixe `est` / `peut` (français) ou `is` / `has` (anglais) | `estModifie`, `peutVoirDonneesRestreintes`, `isDevMode` |
+| Fichiers | `PascalCase`, même nom que la classe | `ObjetForum.js`, `Joueur.js` |
+
+#### Commentaire du code
+
+Le code doit être **extensivement commenté** :
+- Chaque **logique non triviale** (calcul, transformation de données, gestion d'erreur, séquencement asynchrone, contournement) doit être expliquée par un commentaire inline `//` placé juste au-dessus ou à droite de l'instruction concernée.
+- Les commentaires expriment à la fois le **quoi** et le **pourquoi** :
+  - le **quoi**, à haut niveau : un commentaire placé au-dessus de chaque bloc de code (ou groupe d'instructions logiquement liées) décrit ce que fait ce bloc, afin de comprendre en une lecture rapide l'articulation générale du code et l'enchaînement des étapes ;
+  - le **pourquoi** : intention, contrainte, piège ou contournement, lorsque la raison n'est pas évidente.
+- Éviter le commentaire purement paraphrase du code (qui n'apporte rien) : viser le niveau d'abstraction utile (intention du bloc, rôle de l'étape) plutôt que la description ligne à ligne.
+- Les en-têtes de fichier (nom, rôle) et les séparateurs de section (`// --- ... ---`) sont attendus.
+- Ces commentaires s'ajoutent aux blocs JSDoc obligatoires (section 4.3) : le JSDoc décrit la signature et le contrat, les commentaires inline décrivent la logique interne et son articulation.
 
 ---
 
