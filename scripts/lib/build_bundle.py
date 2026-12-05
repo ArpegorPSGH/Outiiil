@@ -286,6 +286,10 @@ def build_dist(override_version=None, override_update_url=None, override_doc_url
         out_js.write("// --- Documentation bundle (built from documentation/*.md) ---\n")
         out_js.write("window.OUTIIIL_DOC_MANIFEST = " + json.dumps(docs_list, ensure_ascii=False) + ";\n")
         out_js.write("window.OUTIIIL_DOC_TEXTS = " + json.dumps(docs_texts, ensure_ascii=False) + ";\n")
+        # URL de base de la doc technique auto-générée (GitHub Pages), utilisée par
+        # BoiteDocumentation pour ouvrir dans un nouvel onglet les liens hors bundle.
+        # Correcte en pré-déploiement (repo de test) comme en production.
+        out_js.write("window.OUTIIIL_DOC_BASE_URL = " + json.dumps(doc_base_url, ensure_ascii=False) + ";\n")
 
     # Calcul du SHA-256 du runtime.js
     with open(js_runtime_path, "rb") as f:

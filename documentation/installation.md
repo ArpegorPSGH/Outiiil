@@ -1,10 +1,10 @@
 # Installation et mise à jour du socle
 
-> **À quoi sert le socle ?** Le *socle* (bootstrap statique) est l'extension installée une fois dans le navigateur. Il contient `manifest.json`, `js/background.js` (service worker), `js/bridge.js` (content script isolé) et les icônes. Le socle orchestre les mises à jour et injecte dynamiquement le **runtime** (logique du jeu) téléchargé depuis GitHub Pages.
+> **À quoi sert le socle ?** Le *socle* (bootstrap statique) est l'extension installée une fois dans le navigateur. Il contient [`manifest.json`](../manifest.json), [`js/background.js`](../js/background.js) (service worker), [`js/bridge.js`](../js/bridge.js) (content script isolé) et les icônes. Le socle orchestre les mises à jour et injecte dynamiquement le **runtime** (logique du jeu) téléchargé depuis GitHub Pages ([`https://arpegorpsgh.github.io/Outiiil/dist/`](https://arpegorpsgh.github.io/Outiiil/dist/)).
 >
 > Le runtime est mis à jour **automatiquement** par le socle — aucune action de votre part n'est nécessaire en temps normal.
 >
-> Le **socle** lui-même n'est mis à jour que rarement, lorsque ses propres fichiers évoluent. Quand cela arrive, le runtime est **bloqué** et un **toast de mise à jour bloquée** s'affiche sur fourmizzz.fr avec un bouton pour télécharger le nouveau socle. La procédure ci-dessous détaille alors la réinstallation du socle.
+> Le **socle** lui-même n'est mis à jour que rarement, lorsque ses propres fichiers évoluent. Quand cela arrive, le runtime est **bloqué** et un **toast de mise à jour bloquée** s'affiche sur [fourmizzz.fr](https://www.fourmizzz.fr/) avec un bouton pour télécharger le nouveau socle. La procédure ci-dessous détaille alors la réinstallation du socle.
 
 ---
 
@@ -14,7 +14,7 @@
 >
 > L'extension agit sur le site **[www.fourmizzz.fr](https://www.fourmizzz.fr/)**.
 >
-> Outiiil utilise une architecture en deux couches : le **socle** (bootstrap statique, installé une fois) orchestre les mises à jour et télécharge dynamiquement le **runtime** (logique du jeu) depuis `https://arpegorpsgh.github.io/Outiiil/dist/`. Les mises à jour du jeu ne nécessitent donc pas de réinstaller l'extension.
+> Outiiil utilise une architecture en deux couches : le **socle** (bootstrap statique, installé une fois) orchestre les mises à jour et télécharge dynamiquement le **runtime** (logique du jeu) depuis [`https://arpegorpsgh.github.io/Outiiil/dist/`](https://arpegorpsgh.github.io/Outiiil/dist/). Les mises à jour du jeu ne nécessitent donc pas de réinstaller l'extension.
 
 ---
 
@@ -25,7 +25,7 @@
 1. Ouvrez [https://github.com/ArpegorPSGH/Outiiil/releases](https://github.com/ArpegorPSGH/Outiiil/releases) dans votre navigateur.
 2. Sous la **dernière version stable**, téléchargez le fichier **`Outiiil-v<version>.zip`** (ex. `Outiiil-v3.22.2.zip`) en cliquant sur **Assets**.
 3. Extrayez l'archive dans un dossier dédié, par exemple `Outiiil`.
-   > Le dossier extrait contient `manifest.json`, `js/`, `css/`, `images/`, etc.
+   > Le dossier extrait contient [`manifest.json`](../manifest.json), [`js/`](../js/), [`css/`](../css/), [`images/`](../images/), etc.
 
 ### Étape 2 — Accéder à la page des extensions
 
@@ -57,7 +57,7 @@
 2. Cliquez sur **Ce Firefox** (*This Firefox*).
 3. Activez **Mode développeur**.
 4. Cliquez sur **Charger un module permanent** (*Load Permanent Add-on*).
-5. Dans le dossier extrait, sélectionnez **n'importe quel fichier** (ex. `manifest.json`).
+5. Dans le dossier extrait, sélectionnez **n'importe quel fichier** (ex. [`manifest.json`](../manifest.json)).
 6. L'extension est installée.
 
 > Sur fourmizzz.fr, une boîte de dialogue vous demandera d'autoriser **Scripts utilisateurs** — cliquez sur **Autoriser**.
@@ -107,7 +107,7 @@ Sur cette  page, repérez Outiiil dans la liste, cliquez sur **Supprimer** (ou *
 1. Ouvrez Firefox et allez sur **`about:debugging`**.
 2. Activez **Mode développeur**.
 3. Cliquez sur **Charger un module permanent** (*Load Permanent Add-on*).
-4. Dans le dossier extrait, sélectionnez `manifest.json`.
+4. Dans le dossier extrait, sélectionnez [`manifest.json`](../manifest.json).
 5. L'extension est installée.
 
 ### iPhone / iPad (iOS) — Orion
@@ -129,12 +129,12 @@ Sur cette  page, repérez Outiiil dans la liste, cliquez sur **Supprimer** (ou *
 
 Cette procédure convient aux **contributeurs** et **développeurs**. Elle part du code source et génère le bundle localement en mode développement (`DEV_MODE = true`).
 
-> En mode développement, le runtime est injecté directement depuis les fichiers sources via `bundle_sources.json`, **sans** être téléchargé depuis GitHub Pages.
+> En mode développement, le runtime est injecté directement depuis les fichiers sources via [`bundle_sources.json`](../bundle_sources.json), **sans** être téléchargé depuis GitHub Pages.
 
 ### Prérequis
 
 - Git
-- Python 3 (pour générer le bundle)
+- Python 3 (pour générer le bundle via [`scripts/lib/build_bundle.py`](../scripts/lib/build_bundle.py))
 - Un navigateur compatible (voir tableau ci-dessous)
 
 ### Procédure
@@ -144,7 +144,7 @@ Cette procédure convient aux **contributeurs** et **développeurs**. Elle part 
    git clone https://github.com/ArpegorPSGH/Outiiil.git
    cd Outiiil
    ```
-2. **Chargez l'extension non empaquetée** dans votre navigateur en suivant les [Étapes 2 et 3](#étape-2--accéder-à-la-page-des-extensions-navigation-gui) de la section utilisateur, en sélectionnant la **racine du dépôt cloné** comme dossier.
+2. **Chargez l'extension non empaquetée** dans votre navigateur en suivant les [Étapes 2 et 3](#étape-2--accéder-à-la-page-des-extensions) de la section utilisateur, en sélectionnant la **racine du dépôt cloné** comme dossier.
 
 ---
 

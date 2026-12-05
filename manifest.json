@@ -1,7 +1,7 @@
 {
 	"manifest_version": 3,
 	"name": "Outiiil",
-	"version": "3.23.10",
+	"version": "3.23.11",
 	"description": "Extension pour www.fourmizzz.fr.",
 	"icons": {
 		"48": "images/icons/gear_48.png",
@@ -17,7 +17,10 @@
 		"http://outiiil.fr/",
 		"https://arpegorpsgh.github.io/*",
 		"https://api.github.com/*",
-		"https://raw.githubusercontent.com/*"
+		"https://raw.githubusercontent.com/*",
+		"https://github.com/*",
+		"http://127.0.0.1/*",
+		"http://localhost/*"
 	],
 	"background": {
 		"service_worker": "js/background.js"

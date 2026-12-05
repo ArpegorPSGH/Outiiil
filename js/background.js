@@ -337,6 +337,30 @@ async function handleRuntimeMessage(message, sender) {
 
 // --- Message Listener ---
 
+/**
+ * Vérifie de façon générique qu'une URL est joignable, sans ouvrir d'onglet.
+ * Utilise une requête HEAD en mode `no-cors` (pas de préflight, réponse opaque)
+ * avec un délai maximal : le fetch rejette si l'hôte est injoignable (ex. serveur
+ * local arrêté), et résout sinon. Fonctionne pour n'importe quelle URL http(s)
+ * couverte par les `host_permissions`.
+ *
+ * @param {string} url - URL absolue à tester.
+ * @param {number} [timeoutMs=4000] - Délai maximal en millisecondes.
+ * @returns {Promise<boolean>} `true` si l'URL répond, `false` sinon.
+ */
+async function checkUrlReachable(url, timeoutMs = 4000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        await fetch(url, { method: 'HEAD', mode: 'no-cors', cache: 'no-store', signal: controller.signal });
+        return true;
+    } catch (e) {
+        return false;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
 console.log('[Outiiil Background] Service worker active, listener registered. DEV_MODE=' + DEV_MODE);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -619,6 +643,23 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     requestId: message.requestId,
                     error: e.message || String(e)
                 });
+            }
+        })();
+        return true;
+    }
+
+    if (message.type === 'CHECK_URL') {
+        (async function () {
+            try {
+                const url = (message.url || '').trim();
+                if (!url || !/^https?:\/\//i.test(url)) {
+                    sendResponse({ ok: true, reachable: false, requestId: message.requestId });
+                    return;
+                }
+                const reachable = await checkUrlReachable(url);
+                sendResponse({ ok: true, reachable: reachable, requestId: message.requestId });
+            } catch (e) {
+                sendResponse({ ok: false, reachable: false, requestId: message.requestId, error: e.message || String(e) });
             }
         })();
         return true;

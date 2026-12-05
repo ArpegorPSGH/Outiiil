@@ -102,6 +102,70 @@ function toPosix(p) {
     return p.replace(/\\/g, '/');
 }
 
+/**
+ * Normalise un fragment d'ancre selon les règles de slugification ASCII de MkDocs (`toc`).
+ *
+ * @param {string} frag - Fragment brut (après `#`).
+ * @returns {string} Fragment normalisé compatible MkDocs.
+ */
+function slugifyMkdocsAnchor(frag) {
+    return String(frag || '')
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^\w\s-]/g, '')
+        .trim()
+        .replace(/[-\s]+/g, '-')
+        .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * Adapte les liens Markdown des guides manuels (`documentation/*.md`) pour le site MkDocs :
+ * - normalise les ancres internes (`#...` et `guide.md#...`) pour correspondre aux IDs MkDocs ;
+ * - redirige les liens relatifs vers des fichiers/dossiers du dépôt (`../...`) vers la page API
+ *   générée (si le fichier correspond à une classe documentée) ou vers GitHub (`blob/dev/` / `tree/dev/`).
+ *
+ * @param {string} content - Contenu Markdown brut du guide.
+ * @param {Map<string, string>} classDocByFile - Mapping chemin JS relatif -> chemin API MkDocs.
+ * @returns {string} Contenu Markdown adapté pour `.doc_build/src/guides/`.
+ */
+function rewriteGuideLinksForMkdocs(content, classDocByFile) {
+    const githubBase = 'https://github.com/ArpegorPSGH/Outiiil';
+    const parts = content.split(/(```[\s\S]*?```)/g);
+
+    return parts.map((part, idx) => {
+        // Ne pas modifier les blocs de code clôturés
+        if (idx % 2 === 1) return part;
+
+        return part.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, href) => {
+            if (!href || /^[a-z]+:/i.test(href) || href.startsWith('//')) {
+                return match;
+            }
+
+            const hashIdx = href.indexOf('#');
+            const filePart = hashIdx >= 0 ? href.slice(0, hashIdx) : href;
+            const rawFrag = hashIdx >= 0 ? href.slice(hashIdx + 1) : '';
+            const normFrag = rawFrag ? '#' + slugifyMkdocsAnchor(decodeURIComponent(rawFrag)) : '';
+
+            // Lien vers un fichier ou dossier du dépôt hors `documentation/`
+            if (filePart.startsWith('../')) {
+                const repoRel = filePart.slice(3).replace(/^\.\//, '');
+                if (!repoRel.startsWith('guides/') && !repoRel.startsWith('api/') &&
+                    !repoRel.startsWith('diagrammes/') && !repoRel.startsWith('assets/')) {
+                    if (classDocByFile.has(repoRel) && !rawFrag) {
+                        return `[${label}](../${classDocByFile.get(repoRel)})`;
+                    }
+                    const kind = repoRel.endsWith('/') || !repoRel.includes('.') ? 'tree' : 'blob';
+                    return `[${label}](${githubBase}/${kind}/dev/${repoRel}${rawFrag ? '#' + rawFrag : ''})`;
+                }
+            }
+
+            // Lien intra-guide ou vers un autre guide frère (`fichier.md#ancre`)
+            return `[${label}](${filePart}${normFrag})`;
+        });
+    }).join('');
+}
+
 // ---------------------------------------------------------------------------
 // JSDoc Parser
 // ---------------------------------------------------------------------------
@@ -2385,6 +2449,15 @@ function main() {
     const mermaidCssSrc = path.join(__dirname, 'assets', 'mermaid-style.css');
     emit('assets/mermaid-style.css', fs.readFileSync(mermaidCssSrc, 'utf8'));
 
+    // Index des pages API par chemin source pour relier les guides aux fiches API MkDocs
+    const classDocByFile = new Map();
+    for (const f of parsedFiles) {
+        if (f.classes && f.classes.length === 1) {
+            const cls = f.classes[0];
+            classDocByFile.set(toPosix(f.file), `api/${cls.category}/${cls.name}.md`);
+        }
+    }
+
     // 2. Copy manual guides from documentation/
     const docBaseUrl = process.env.OUTIIIL_DOC_BASE_URL || 'https://arpegorpsgh.github.io/Outiiil/doc/';
     const guidesNav = [];
@@ -2393,6 +2466,7 @@ function main() {
         if (!fs.existsSync(abs)) continue;
         let content = fs.readFileSync(abs, 'utf8');
         content = content.replace(/__DOC_BASE_URL__/g, docBaseUrl);
+        content = rewriteGuideLinksForMkdocs(content, classDocByFile);
         const h1 = content.match(/^#\s+(.+)$/m);
         const title = h1 ? h1[1].trim() : path.basename(relGuide, '.md');
         const destRel = `guides/${path.basename(relGuide)}`;

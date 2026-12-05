@@ -171,6 +171,33 @@
             return;
         }
 
+        if (data.type === 'CHECK_URL') {
+            chrome.runtime.sendMessage({
+                type: 'CHECK_URL',
+                url: data.url,
+                requestId: data.requestId
+            }).then(function (response) {
+                window.postMessage({
+                    type: 'CHECK_URL_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: response && response.ok,
+                    reachable: !!(response && response.reachable),
+                    error: response && !response.ok ? response.error : undefined
+                }, ORIGIN);
+            }).catch(function (e) {
+                window.postMessage({
+                    type: 'CHECK_URL_RESPONSE',
+                    target: OUTIIIL_TARGET,
+                    requestId: data.requestId,
+                    ok: false,
+                    reachable: false,
+                    error: e && e.message ? e.message : String(e)
+                }, ORIGIN);
+            });
+            return;
+        }
+
         if (data.type === 'GET_EXPORT') {
             chrome.runtime.sendMessage({
                 type: 'GET_EXPORT',

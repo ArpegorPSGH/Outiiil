@@ -3,8 +3,23 @@
  * Hraesvelg
  **********************************************************************/
 
-// URL de repli GitHub (branche par défaut) pour les liens de doc inconnus dans le bundle.
-const OUTIIIL_DOC_GITHUB_BASE_URL = 'https://github.com/ArpegorPSGH/Outiiil/blob/dev/documentation/';
+// URL de repli de la documentation technique auto-générée (MkDocs) servie par GitHub Pages.
+// Utilisée pour ouvrir dans un nouvel onglet navigateur tout lien qui n'est pas un autre
+// guide du bundle. La valeur réelle est lue depuis `window.OUTIIIL_DOC_BASE_URL` (injectée
+// par build_bundle.py), ce qui garantit la bonne URL en pré-déploiement (repo de test) comme
+// en production ; cette constante ne sert que de repli si la globale est absente.
+const OUTIIIL_DOC_PAGES_FALLBACK_URL = 'https://arpegorpsgh.github.io/Outiiil/doc/';
+
+// URL locale de la documentation technique (MkDocs) servie par `scripts/serve_doc.py`.
+// En mode développement (DEV_MODE = true), les liens hors bundle pointent vers cette URL
+// locale (et non vers GitHub Pages). Le port par défaut de serve_doc.py est 8765 ; adaptez
+// cette valeur si vous lancez le serveur avec `--port` sur un autre port.
+const OUTIIIL_DOC_LOCAL_DEV_URL = 'http://127.0.0.1:8765/';
+
+// Base GitHub du dépôt (branche dev). Utilisée pour les liens de fichiers/dossiers qui n'ont
+// pas de page dédiée dans la documentation auto-générée (ex. scripts, JSON, dossiers) : le clic
+// ouvre alors le fichier sur la branche dev de GitHub, comme dans la doc auto servie par Pages.
+const OUTIIIL_REPO_GITHUB_BASE_URL = 'https://github.com/ArpegorPSGH/Outiiil/';
 
 /**
  * Boîte du dock permettant de consulter la documentation intégrée au bundle
@@ -329,8 +344,12 @@ Utils.register(class BoiteDocumentation extends Boite {
             }
             if (text) this._cache.set(doc.file, text);
         }
-        const wrapper = this.#renderMarkdown(text, doc);
-        panel.html(wrapper);
+        const rendered = this.#renderMarkdown(text);
+        panel.html(rendered.html);
+        // Réécriture des liens APRÈS insertion dans le DOM : les handlers `click.doc`
+        // doivent être attachés aux éléments réels. `panel.html()` re-parse une chaîne
+        // HTML et perdrait les handlers liés sur un arbre détaché (ancien bug).
+        this.#rewriteLinks(panel.find(".o_docContent"), rendered.usedHeadings, doc);
         // on réapplique le thème sur le contenu fraîchement injecté
         this.css();
         this.#updateTocWidth(panel);
@@ -405,15 +424,17 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Rendu markdown vers HTML avec extraction du plan et réécriture des liens.
+     * Rendu markdown vers HTML avec extraction du plan.
+     * La réécriture des liens est effectuée par l'appelant APRÈS insertion du HTML dans
+     * le DOM (voir #renderDoc), afin que les handlers de navigation inter-documents soient
+     * attachés aux éléments réels.
      *
      * @method #renderMarkdown
      * @private
      * @param {string} md
-     * @param {Object} doc
-     * @returns {string} HTML complet
+     * @returns {{html: string, usedHeadings: Set<string>}} HTML complet et ancres utilisées.
      */
-    #renderMarkdown(md, doc) {
+    #renderMarkdown(md) {
         let html = "";
         if (typeof marked !== "undefined" && typeof marked.parse === "function") {
             // marked n'ajoute pas d'id aux titres par défaut ; on les génère nous-même
@@ -440,21 +461,19 @@ Utils.register(class BoiteDocumentation extends Boite {
             tocEntries.push({ level: parseInt(h.tagName.charAt(1), 10), id: id, text: text });
         });
 
-        // 2) réécriture des liens (ancres internes + navigation inter-documents)
-        this.#rewriteLinks($root, usedHeadings, doc);
-
-        // 3) construction du plan arbre collapsable (h2 visibles par défaut)
+        // 2) construction du plan arbre collapsable (h2 visibles par défaut)
         const tocHtml = this.#buildTocTree(tocEntries);
 
-        return '<div class="o_docInner">' +
+        const htmlFinal = '<div class="o_docInner">' +
             '<div class="o_docTocWrapper">' +
-                '<nav class="o_docToc">' + tocHtml + '</nav>' +
+            '<nav class="o_docToc">' + tocHtml + '</nav>' +
             '</div>' +
             '<div class="o_docTocHandle" title="Masquer le plan">' +
-                '<span class="o_docTocHandleChevron">&lt;</span>' +
+            '<span class="o_docTocHandleChevron">&lt;</span>' +
             '</div>' +
             '<div class="o_docContent">' + $root.html() + "</div>" +
             "</div>";
+        return { html: htmlFinal, usedHeadings };
     }
 
     /**
@@ -523,13 +542,20 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Réécrit les ancres/links markdown pour qu'ils fonctionnent dans la boîte.
-     *  - ancre intra-fichier (#frag) → #mon-id-de-titre
-     *  - lien vers un .md connu (autre document) → navigation interne (chargement de l'onglet)
-     *  - lien vers un .md inconnu → GitHub blob (branche dev)
+     * Réécrit les liens Markdown pour qu'ils se comportent correctement dans la boîte :
+     *  - ancre intra-fichier (#frag) → ancre interne (scroll dans la boîte) ;
+     *  - lien absolu externe (http/https) → nouvel onglet navigateur (après vérification
+     *    générique de joignabilité via le background) ;
+     *  - lien vers un autre guide du bundle (.md connu) → changement d'onglet dans la boîte ;
+     *  - tout autre cas (fichier/dossier du dépôt, ressource inconnue) → nouvel onglet
+     *    navigateur (après vérification de joignabilité) vers la page de la doc auto si elle
+     *    existe (API/globales), sinon le fichier sur la branche dev de GitHub.
      *
      * @method #rewriteLinks
      * @private
+     * @param {jQuery} $root - Conteneur jQuery du contenu Markdown rendu.
+     * @param {Set<string>} usedHeadings - Ancres de titres déjà attribuées dans le document.
+     * @param {Object} doc - Document courant {file, title}.
      */
     #rewriteLinks($root, usedHeadings, doc) {
         const docs = this._docs || [];
@@ -544,7 +570,18 @@ Utils.register(class BoiteDocumentation extends Boite {
         $root.find("a[href]").each((_, a) => {
             const $a = $j(a);
             const href = $a.attr("href") || "";
-            if (!href || href.indexOf("://") !== -1 || href.indexOf("mailto:") === 0) return;
+            if (!href) return;
+
+            // Lien absolu externe (http/https) → nouvel onglet après vérification de joignabilité
+            if (/^https?:\/\//i.test(href)) {
+                $a.off("click.doccheck").on("click.doccheck", (e) => {
+                    e.preventDefault();
+                    this.#openDocLink(href);
+                });
+                return;
+            }
+            // Autres schémas (mailto:, tel:, etc.) → laissés tels quels
+            if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
 
             const fragIdx = href.indexOf("#");
             const filePart = fragIdx >= 0 ? href.substring(0, fragIdx) : href;
@@ -554,7 +591,7 @@ Utils.register(class BoiteDocumentation extends Boite {
 
             const fileBase = filePart ? filePart.split("/").pop().toLowerCase() : "";
 
-            // intra-fichier (pas de fichier, ou même fichier) → ancre interne
+            // intra-fichier (pas de fichier, ou même fichier) → ancre interne dans la boîte
             if (!filePart || fileBase === currentBase) {
                 if (frag) {
                     const id = BoiteDocumentation.slugify(decodeURIComponent(frag));
@@ -570,7 +607,7 @@ Utils.register(class BoiteDocumentation extends Boite {
                 return;
             }
 
-            // lien vers un autre document du bundle → navigation dans la boîte
+            // lien vers un autre guide du bundle → changement d'onglet dans la boîte
             if (knownFiles.has(fileBase)) {
                 const target = knownFiles.get(fileBase);
                 $a.attr("href", "#" + (frag ? encodeURIComponent(frag) : ""));
@@ -581,9 +618,159 @@ Utils.register(class BoiteDocumentation extends Boite {
                 return;
             }
 
-            // document inconnu → GitHub blob (branche par défaut)
-            $a.attr("href", OUTIIIL_DOC_GITHUB_BASE_URL + (filePart || "") + (frag ? "#" + frag : ""));
+            // Tout autre cas (fichier/dossier du dépôt, ressource inconnue) → nouvel onglet
+            // navigateur : page de la doc auto si elle existe (API/globales), sinon fichier
+            // correspondant sur la branche dev de GitHub. L'ouverture est précédée d'une
+            // vérification générique de joignabilité (background) : inutile d'ouvrir un onglet
+            // si l'hôte ne répond pas (ex. serveur doc local arrêté).
+            const docHref = this.#resolveDocLink(filePart);
+            $a.attr({ href: docHref });
+            $a.off("click.doccheck").on("click.doccheck", (e) => {
+                e.preventDefault();
+                this.#openDocLink(docHref);
+            });
         });
+    }
+
+    /**
+     * Résout l'URL cible d'un lien de fichier du dépôt (ex. `../js/class/framework/ObjetForum.js`).
+     *  - `js/class/<categorie>/<Nom>.js` → page API de la doc auto `<doc>/api/<categorie>/<Nom>/` ;
+     *  - `js/<fichier>.js` (racine) → page globales `<doc>/api/globales/<fichier>/` ;
+     *  - tout autre fichier → fichier sur la branche dev de GitHub (`blob/dev/…`) ;
+     *  - dossier → arborescence sur la branche dev de GitHub (`tree/dev/…`).
+     *
+     * @method #resolveDocLink
+     * @private
+     * @param {string} filePart - Chemin relatif du fichier cible (sans ancre).
+     * @returns {string} URL absolue (doc auto en dev/prod, sinon GitHub branche dev).
+     */
+    #resolveDocLink(filePart) {
+        // Normalise le chemin relatif du dépôt (retire `../`, `./`, backslashes).
+        const rel = String(filePart || "")
+            .replace(/\\/g, "/")
+            .replace(/^(?:\.\/)+/, "")
+            .replace(/^(?:\.\.\/)+/, "");
+
+        // js/class/<categorie>/<Nom>.js → page API de la doc auto
+        let m = rel.match(/^js\/class\/([^/]+)\/([^/]+)\.js$/);
+        if (m) {
+            return this.#docPagesBaseUrl() + "api/" + m[1] + "/" + m[2] + "/";
+        }
+        // js/<fichier>.js (niveau racine) → page globales de la doc auto
+        m = rel.match(/^js\/([^/]+)\.js$/);
+        if (m) {
+            return this.#docPagesBaseUrl() + "api/globales/" + m[1] + "/";
+        }
+        // Tout autre fichier/dossier → GitHub branche dev (blob pour un fichier, tree pour un dossier)
+        const estDossier = !rel || rel.endsWith("/") || !rel.includes(".");
+        const type = estDossier ? "tree" : "blob";
+        return OUTIIIL_REPO_GITHUB_BASE_URL + type + "/dev/" + rel.replace(/\/+$/, "");
+    }
+
+    /**
+     * URL de base de la documentation technique auto-générée (MkDocs), selon le mode :
+     *  - mode développement → doc locale `OUTIIIL_DOC_LOCAL_DEV_URL` (serve_doc.py) ;
+     *  - mode production → `window.OUTIIIL_DOC_BASE_URL` (injectée au build), repli
+     *    `OUTIIIL_DOC_PAGES_FALLBACK_URL`.
+     *
+     * @method #docPagesBaseUrl
+     * @private
+     * @returns {string} URL de base terminant par `/`.
+     */
+    #docPagesBaseUrl() {
+        let base;
+        if (this.#isDevMode()) {
+            base = OUTIIIL_DOC_LOCAL_DEV_URL;
+        } else {
+            base = (typeof window !== "undefined" && window.OUTIIIL_DOC_BASE_URL)
+                ? window.OUTIIIL_DOC_BASE_URL
+                : OUTIIIL_DOC_PAGES_FALLBACK_URL;
+        }
+        return base.endsWith("/") ? base : base + "/";
+    }
+
+    /**
+     * Ouvre un lien de documentation dans un nouvel onglet après vérification générique
+     * de joignabilité (via le background). Un onglet vierge est ouvert immédiatement
+     * (dans le geste utilisateur) pour éviter le blocage des pop-ups, puis navigué si
+     * l'URL répond ; sinon il est fermé et un toast d'avertissement est affiché.
+     *
+     * @method #openDocLink
+     * @private
+     * @param {string} url - URL absolue à ouvrir.
+     */
+    async #openDocLink(url) {
+        // Ouverture synchrone d'un onglet vierge (avant tout `await`) pour rester dans
+        // le geste utilisateur et éviter le blocage des fenêtres contextuelles.
+        let win = null;
+        try { win = window.open("about:blank", "_blank"); } catch (e) { win = null; }
+        if (win) { try { win.opener = null; } catch (e) { /* ignore */ } }
+
+        const reachable = await BoiteDocumentation.#checkUrlViaBackground(url);
+        if (reachable) {
+            if (win && !win.closed) {
+                win.location.href = url;
+            } else {
+                window.open(url, "_blank", "noopener");
+            }
+        } else {
+            if (win && !win.closed) win.close();
+            $j.toast({
+                ...TOAST_WARNING,
+                text: "Adresse inaccessible. Pour la doc locale, double-cliquez sur `ouvrir_doc.bat'` ou lancez `python scripts/serve_doc.py` puis réessayez."
+            });
+        }
+    }
+
+    /**
+     * Vérifie via le background qu'une URL est joignable (sonde générique).
+     *
+     * @static
+     * @method #checkUrlViaBackground
+     * @private
+     * @param {string} url - URL absolue à tester.
+     * @returns {Promise<boolean>} `true` si joignable, `false` sinon.
+     */
+    static async #checkUrlViaBackground(url) {
+        const requestId = '__outiiil_check_url_' + Date.now() + '_' + Math.random().toString(36).slice(2);
+        return new Promise((resolve) => {
+            const handler = (event) => {
+                const data = event.data;
+                if (!data || data.target !== 'outiiil' || data.type !== 'CHECK_URL_RESPONSE') return;
+                if (data.requestId !== requestId) return;
+                window.removeEventListener('message', handler);
+                resolve(!!(data.ok && data.reachable));
+            };
+            window.addEventListener('message', handler);
+            window.postMessage({
+                type: 'CHECK_URL',
+                target: 'outiiil',
+                url: url,
+                requestId: requestId
+            }, '*');
+            setTimeout(() => {
+                window.removeEventListener('message', handler);
+                resolve(false);
+            }, 6000);
+        });
+    }
+
+    /**
+     * Indique si l'extension fonctionne en mode développement (`DEV_MODE = true`).
+     * S'appuie sur l'attribut `data-outiiil-dev-mode` posé sur la racine du document
+     * par le bridge / browserAPI, avec repli sur `window.browserAPI._isDevMode`.
+     *
+     * @method #isDevMode
+     * @private
+     * @returns {boolean} `true` en mode développement, sinon `false`.
+     */
+    #isDevMode() {
+        const attr = (typeof document !== "undefined")
+            ? document.documentElement.getAttribute('data-outiiil-dev-mode')
+            : null;
+        if (attr === 'true') return true;
+        if (attr === 'false') return false;
+        return !!(typeof window !== "undefined" && window.browserAPI && window.browserAPI._isDevMode === true);
     }
 
     /**
