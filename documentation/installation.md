@@ -68,7 +68,7 @@
 
 Le **socle** n'est mis à jour que rarement. Quand ses propres fichiers évoluent, le runtime devient incompatible avec le socle installé : il est alors **bloqué** et un **toast** s'affiche sur fourmizzz.fr avec un bouton **Télécharger** (télécharge le nouveau socle depuis les releases GitHub).
 
-> ℹ️ Le bouton **Télécharger** du toast lance automatiquement le téléchargement du zip depuis GitHub Releases. Celui **Voir les releases** renvoie vers la page des releases GitHub, et le bouton **Documentation** ouvre cette documentation d'installation et de mise à jour sur GitHub.
+> ℹ️ Le bouton **Télécharger** du toast lance automatiquement le téléchargement du zip depuis GitHub Releases. Celui **Voir les releases** renvoie vers la page des releases GitHub, et le bouton **Documentation** ouvre cette documentation d'installation et de mise à jour sur GitHub Pages (guide de la dernière version publiée sur la branche `release`).
 
 Suivez cette procédure :
 

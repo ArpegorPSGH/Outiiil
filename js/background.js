@@ -24,17 +24,13 @@ const GITHUB_REPO = 'Outiiil';
 const GITHUB_ZIP_PREFIX = 'Outiiil-v';
 const GITHUB_RELEASES_URL = 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/releases';
 const GITHUB_LATEST_RELEASE_URL = 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/releases/latest';
-const GITHUB_DEFAULT_BRANCH = 'dev';
-// Chemin de base GitHub des documents. Le bouton "Instructions" du toast bloqué
-// ouvre la doc d'installation/mise à jour du socle de la DERNIERE RELEASE (commit source
-// déclaré dans le version.json déployé sur la branche release), via
-// OUTIIIL_DOC_GITHUB_BASE_URL + source_commit + OUTIIIL_DOC_DIR.
-// GITHUB_DOC_URL est la cible dégradée (branche dev) si source_commit est absent.
-const OUTIIIL_DOC_GITHUB_BASE_URL = 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO +
-    '/blob/';
-const OUTIIIL_DOC_DIR = 'documentation/';
-const GITHUB_DOC_URL = OUTIIIL_DOC_GITHUB_BASE_URL + GITHUB_DEFAULT_BRANCH + '/' + OUTIIIL_DOC_DIR;
 const BASE_UPDATE_URL = 'https://arpegorpsgh.github.io/Outiiil/dist/';
+// URL de base de la documentation technique auto-générée (GitHub Pages), dérivée
+// de BASE_UPDATE_URL (dist/ → doc/). Le bouton "Documentation" du toast bloqué
+// ouvre le guide d'installation de la DERNIERE version servie sur la branche
+// release (doc/guides/installation/), en production comme en pré-déploiement.
+const DOC_BASE_URL = BASE_UPDATE_URL.replace(/\/dist\/$/, '/doc/');
+const DOC_INSTALLATION_URL = DOC_BASE_URL + 'guides/installation/';
 const DEPLOYED_BRANCH = 'release';
 const VERSION_URL = BASE_UPDATE_URL + 'version.json';
 const GAME_MATCHES = ['http://*.fourmizzz.fr/*', 'https://*.fourmizzz.fr/*'];
@@ -567,30 +563,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'OPEN_DOC_PAGE') {
-        // Ouvre la doc de la DERNIERE RELEASE — pas celle du runtime installé : on
-        // relit le version.json déployé sur la branche release pour récupérer
-        // `source_commit` (commit dev source de la release), puis on pointe
-        // blob/<source_commit>/documentation/installation.md. La doc .md étant
-        // versionnée sur dev, ce SHA pointe toujours vers une doc valide et = la
-        // version publiée dans la dernière release (pas la dev locale).
-        (async function () {
-            let url = GITHUB_DOC_URL;
-            let source_commit = null;
-            try {
-                const res = await fetchWithDiag(VERSION_URL + '?_t=' + Date.now(), 'version.json');
-                if (res && res.ok) {
-                    const info = await res.json();
-                    source_commit = info.source_commit;
-                }
-            } catch (e) {
-                // Réseau/CSP indisponible → on retombe sur GITHUB_DOC_URL (branche dev)
-            }
-            if (source_commit) {
-                url = OUTIIIL_DOC_GITHUB_BASE_URL + source_commit + '/' + OUTIIIL_DOC_DIR;
-            }
-            chrome.tabs.create({ url });
-            sendResponse({ ok: true, source_commit: source_commit || null, url });
-        })();
+        // Ouvre le guide d'installation de la documentation technique auto-générée
+        // (GitHub Pages) de la DERNIERE version servie sur la branche release.
+        // DOC_INSTALLATION_URL est dérivée de BASE_UPDATE_URL (dist/ → doc/), ce qui
+        // pointe automatiquement vers le dépôt de production ou de test.
+        chrome.tabs.create({ url: DOC_INSTALLATION_URL });
+        sendResponse({ ok: true, url: DOC_INSTALLATION_URL });
         return true;
     }
 

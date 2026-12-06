@@ -269,6 +269,8 @@ Cette boîte vous permet d'envoyer un signalement à l'administration de votre a
 3. Attendez la fin de l'envoi du signalement.
 4. La confirmation de réussite ou le message d'erreur s'affiche.
 
+> **Suggestions d'amélioration :** Cette boîte est dédiée au signalement de bugs auprès de l'administration de votre alliance. Pour proposer une amélioration (ou participer au suivi public des anomalies), contribuez aux demandes existantes ou créez une nouvelle *issue* sur la [page des issues du projet](https://github.com/ArpegorPSGH/Outiiil/issues).
+
 ---
 
 ### Boîte Documentation

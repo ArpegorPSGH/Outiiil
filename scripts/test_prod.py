@@ -1,40 +1,47 @@
 #!/usr/bin/env python3
 """
 scripts/test_prod.py
-Test pré-déploiement : simule le workflow de release mais sur un repo/branche de test,
-SANS créer de tag Git, de release GitHub, ni pousser de code source.
+Test pré-déploiement : simule le workflow complet de release mais sur un repo/branche de test,
+SANS pousser de code source sur la branche `release` d'Outiiil (pas de déploiement Outiiil).
 
-Le script se concentre sur le déploiement simulé en conditions réelles :
+Le script reproduit au plus près `scripts/release.py` en conditions réelles :
+  - Évaluation des conditions par rapport à la dernière release GitHub et au dernier
+    push sur la branche `release` du repo principal (Outiiil) ; en l'absence de release
+    ou de push existant sur Outiiil, la release et le push sont effectués sur le repo de test
   - Build du runtime (version suffixée)
   - Génération complète de la documentation (MkDocs + diagrammes AST)
-  - Déploiement de dist/ et doc/ (+ .nojekyll) sur le repo secondaire (GitHub Pages)
-  - Génération d'un socle zip en mode production (DEV_MODE=false) pointant vers le repo de test
-
-Contrairement à release.py, aucune branche de code source n'est poussée : le code
-est build localement depuis le commit courant, et seuls dist/ et doc/ sont déployés.
+  - Génération systématique d'un zip socle local (DEV_MODE=false) pointant vers le repo de test
+  - Déploiement (push) de dist/ et doc/ (+ .nojekyll) sur le repo secondaire (GitHub Pages)
+  - Création du tag Git et publication de la Release GitHub sur le repo secondaire (avec le zip)
+    lorsque le socle a changé ou qu'aucune release n'existe encore sur Outiiil
 
 Workflow :
   1. Vérifie que le répertoire Git est propre.
   2. Calcule une version de test (Chrome-valide, basée sur le SHA du commit).
-  3. Compile le runtime via build_bundle.py (--version <test_version>).
-  4. Vérifie localement la cohérence sha256 de dist/.
-  5. Génère la documentation complète via build_docs.py --full.
-  6. Déploie dist/ et doc/ (+ .nojekyll) sur la branche test du repo secondaire (GitHub Pages).
-  7. Génère l'archive zip socle avec DEV_MODE=false et BASE_UPDATE_URL=test.
-  8. (Optionnel) Vérifie la cohérence sha256 du déploiement distant et la disponibilité de la doc.
-  9. Nettoie dist/ localement.
+  3. Évalue les conditions de release par rapport au repo principal Outiiil
+     (dernière release GitHub + dernier push sur `release`).
+  4. Compile le runtime via build_bundle.py (--version <test_version>).
+  5. Vérifie localement la cohérence sha256 de dist/.
+  6. Génère la documentation complète via build_docs.py --full.
+  7. Génère l'archive zip socle locale avec DEV_MODE=false et BASE_UPDATE_URL=test.
+  8. Déploie dist/ et doc/ (+ .nojekyll) sur la branche test du repo secondaire (GitHub Pages).
+  9. (Optionnel) Vérifie la cohérence sha256 du déploiement distant et la disponibilité de la doc.
+ 10. Crée le tag Git et publie la Release GitHub sur le repo secondaire si le socle a changé
+     (ou en l'absence de release sur Outiiil).
+ 11. Nettoie dist/ localement (conserve le zip local pour installation manuelle).
 
 Prérequis :
   - Un repo secondaire GitHub (ex: Outiiil-test) avec GitHub Pages activé sur
-     sa branche test. Créez-le une fois via l'interface GitHub.
-  - Le remote 'origin' doit pointer vers le repo principal.
+    sa branche test. Créez-le une fois via l'interface GitHub.
+  - Le remote 'origin' doit pointer vers le repo principal (Outiiil).
+  - GitHub CLI (`gh`) authentifié pour publier automatiquement la release de test.
 
 Usage :
   python scripts/test_prod.py [options]
 
 Options:
   --test-repo NOM         Nom du repo secondaire pour le serving (default: Outiiil-test)
-   --test-branch BRANCHE   Branche du repo secondaire pour dist/ (default: test)
+  --test-branch BRANCHE   Branche du repo secondaire pour dist/ (default: test)
   --test-version VERSION  Version de test manuelle (sinon, calculée depuis le SHA)
   --verify                Vérifie la cohérence sha256 du déploiement (lent, ~60s)
   --no-commit-check       Désactive la vérification Git propre
@@ -48,9 +55,9 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 import release_common as rc
 
-# Import verifier_socle_a_changer from release.py for socle change detection
+# Import shared release condition logic from release.py
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from release import verifier_socle_a_changer
+from release import BRANCH_RELEASE, evaluer_conditions_release
 
 
 def parse_github_remote(remote_url):
@@ -61,64 +68,35 @@ def parse_github_remote(remote_url):
       https://github.com/owner/repo.git     → (owner, repo)
       git@github.com:owner/repo.git         → (owner, repo)
     """
-    if remote_url.startswith("https://github.com/"):
-        path = remote_url[len("https://github.com/"):].rstrip("/")
-        if path.endswith(".git"):
-            path = path[:-4]
-        parts = path.split("/")
-        if len(parts) >= 2:
-            return parts[0], parts[1]
-    elif remote_url.startswith("git@github.com:"):
-        path = remote_url[len("git@github.com:"):].rstrip("/")
-        if path.endswith(".git"):
-            path = path[:-4]
-        parts = path.split("/")
-        if len(parts) >= 2:
-            return parts[0], parts[1]
-    return None, None
+    return rc.get_repo_owner_repo(remote_url)
 
 
-def _report_release_conditions(prod_version, test_version):
-    """Check and print (without blocking) the three special release conditions.
-    Called at the end of the test for information."""
+def _report_release_conditions(prod_version, remote_url=None):
+    """Évalue et affiche (sans bloquer) les conditions de release en prenant
+    comme référence la dernière release et le dernier push sur la branche
+    `release` du dépôt principal Outiiil.
+    """
     print("\n" + "-" * 55)
-    print("  Vérification des conditions spéciales de release")
+    print("  Vérification des conditions de release (référence : Outiiil)")
     print("-" * 55)
 
-    issues = []
-
-    # Condition 1 : changement de socle depuis la dernière release
     try:
-        socle_a_changer, raison_socle, latest_version = verifier_socle_a_changer(prod_version)
-        if socle_a_changer:
-            issues.append(f"CHANGEMENT DE SOCLE : {raison_socle}")
+        cond = evaluer_conditions_release(
+            prod_version, remote_url=remote_url, branch_release=BRANCH_RELEASE
+        )
     except Exception as e:
-        issues.append(f"CHANGEMENT DE SOCLE : erreur lors de la vérification : {e}")
+        cond = {
+            "socle_a_changer": True,
+            "raison_socle": f"erreur lors de la vérification : {e}",
+            "latest_version": None,
+            "push_info": {"has_push": False},
+            "issues": [f"VÉRIFICATION : erreur lors de l'évaluation : {e}"],
+        }
 
-    # Condition 2 : aucune modification hors numéro de version
-    no_code_changes = False
-    last_tag, changed_files = rc.get_changed_files_since_tag()
-    if last_tag and changed_files:
-        non_manifest = [f for f in changed_files if f != "manifest.json"]
-        if not non_manifest and "manifest.json" in changed_files:
-            no_code_changes = True
-            issues.append(
-                f"AUCUNE MODIFICATION : seul le numéro de version a changé "
-                f"(diff depuis {last_tag} : {changed_files})"
-            )
+    if not cond["push_info"].get("has_push"):
+        print(f"  [*] Aucun push existant sur '{BRANCH_RELEASE}' d'Outiiil : le push sera effectué.")
 
-    # Condition 3 : version identique ou inférieure
-    remote_url = rc.get_remote_url()
-    owner, repo = rc.get_repo_owner_repo(remote_url)
-    latest_version = None
-    if owner and repo:
-        latest_version, _ = rc.get_latest_github_release_version(owner, repo)
-        if latest_version and rc.compare_versions(prod_version, latest_version) <= 0:
-            issues.append(
-                f"VERSION : la version prod ({prod_version}) est identique ou inférieure "
-                f"à la dernière release ({latest_version})"
-            )
-
+    issues = cond["issues"]
     if issues:
         print("\n  ⚠️  CONDITIONS SPÉCIALES DÉTECTÉES (informationnel) :")
         for i, issue in enumerate(issues, 1):
@@ -126,6 +104,7 @@ def _report_release_conditions(prod_version, test_version):
     else:
         print("  ✅ Aucune condition spéciale détectée.")
     print("-" * 55)
+    return cond
 
 
 def make_test_version(prod_version):
@@ -144,7 +123,7 @@ def make_test_version(prod_version):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Test pré-déploiement : build + déploiement dist/ et doc/ + zip socle sur un repo de test.",
+        description="Test pré-déploiement : build + déploiement dist/ et doc/ + zip socle + release sur un repo de test.",
     )
     parser.add_argument("--test-repo", default="Outiiil-test",
                         help="Nom du repo secondaire pour GitHub Pages (default: Outiiil-test)")
@@ -207,67 +186,99 @@ def main():
     print(f"[*] URL Doc test    : {test_doc_url}")
     print(f"[*] Branche dist    : {args.test_branch} (repo {test_repo_name})")
 
-    # 4. Build du runtime (version de test)
-    print(f"\n[*] Compilation du runtime (version {test_version})...")
-    rc.build_runtime(ctx, version=test_version, update_url=test_github_pages_url,
-                     doc_url=test_doc_url)
+    # 4. Évaluation des conditions par rapport au repo principal Outiiil (avant build)
+    cond = _report_release_conditions(prod_version, remote_url=remote_url)
+    socle_a_changer = cond["socle_a_changer"]
+    raison_socle = cond["raison_socle"]
 
-    # 5. Vérification locale sha256
-    computed_hash = rc.compute_dist_sha256(ctx)
+    zip_filename = None
+    zip_dest_path = None
+    release_test_url = None
 
-    # 5b. Génération complète de la documentation dans .doc_build/site/
-    rc.build_documentation(ctx, full=True, doc_url=test_doc_url)
-
-    # 6. Déploiement dist/ + doc/ sur le repo secondaire
-    print(f"\n[*] Déploiement de dist/ et doc/ sur {args.test_branch} ({test_repo_name})...")
     try:
-        commit_hash = rc.deploy_dist_to_branch(
-            ctx, args.test_branch, test_remote_url,
-            commit_message=f"Test deploy {test_version}",
-            include_doc=True,
+        # 5. Build du runtime (version de test)
+        print(f"\n[*] Compilation du runtime (version {test_version})...")
+        rc.build_runtime(ctx, version=test_version, update_url=test_github_pages_url,
+                         doc_url=test_doc_url)
+
+        # 6. Vérification locale sha256
+        computed_hash = rc.compute_dist_sha256(ctx)
+
+        # 6b. Génération complète de la documentation dans .doc_build/site/
+        rc.build_documentation(ctx, full=True, doc_url=test_doc_url)
+
+        # 7. Génération du zip socle local (prod mode, URL test)
+        # Conservé localement dans tous les cas pour installation manuelle,
+        # et utilisé comme asset de la release GitHub de test si socle_a_changer.
+        print("\n[*] Génération du zip socle local (DEV_MODE=false, URL test)...")
+        zip_filename = f"Outiiil-test-{test_version}.zip"
+        zip_dest_path = os.path.join(ctx.base_dir, zip_filename)
+        rc.generate_zip_socle(
+            ctx, test_version,
+            dev_mode=False,
+            update_url=test_github_pages_url,
+            zip_path=zip_dest_path,
+            github_repo=test_repo_name,
+            zip_prefix="Outiiil-test-",
+            branch=args.test_branch,
         )
-    except SystemExit:
-        print(f"[!] Erreur : Le clone du repo '{test_repo_name}' a échoué.", file=sys.stderr)
-        print(f"   Créez le repo GitHub '{owner}/{test_repo_name}' et activez GitHub Pages"
-              f" sur sa branche '{args.test_branch}' avant de relancer.", file=sys.stderr)
-        rc.cleanup_dist(ctx)
-        sys.exit(1)
+        print(f"  -> Zip socle test : {zip_dest_path}")
 
-    print(f"  -> dist/ et doc/ déployés sur {test_remote_url} ({args.test_branch}).")
-    if commit_hash:
-        print(f"  -> Commit distant : {commit_hash}")
+        # 8. Déploiement dist/ + doc/ sur le repo secondaire
+        print(f"\n[*] Déploiement de dist/ et doc/ sur {args.test_branch} ({test_repo_name})...")
+        try:
+            commit_hash = rc.deploy_dist_to_branch(
+                ctx, args.test_branch, test_remote_url,
+                commit_message=f"Test deploy {test_version}",
+                include_doc=True,
+            )
+        except SystemExit:
+            print(f"[!] Erreur : Le clone du repo '{test_repo_name}' a échoué.", file=sys.stderr)
+            print(f"   Créez le repo GitHub '{owner}/{test_repo_name}' et activez GitHub Pages"
+                  f" sur sa branche '{args.test_branch}' avant de relancer.", file=sys.stderr)
+            sys.exit(1)
 
-    # 7. Génération du zip socle (prod mode, URL test)
-    print(f"\n[*] Génération du zip socle (DEV_MODE=false, URL test)...")
-    zip_filename = f"Outiiil-test-{test_version}.zip"
-    zip_dest_path = os.path.join(ctx.base_dir, zip_filename)
-    rc.generate_zip_socle(
-        ctx, test_version,
-        dev_mode=False,
-        update_url=test_github_pages_url,
-        zip_path=zip_dest_path,
-        branch=args.test_branch,
-    )
-    print(f"  -> Zip socle test : {zip_dest_path}")
+        print(f"  -> dist/ et doc/ déployés sur {test_remote_url} ({args.test_branch}).")
+        if commit_hash:
+            print(f"  -> Commit distant : {commit_hash}")
 
-    # 8. Vérification réseau (optionnelle)
-    if args.verify:
-        print(f"\n[*] Vérification de cohérence sha256 sur {test_github_pages_url}...")
-        print(f"    (version={test_version}, sha256={computed_hash[:16]}...)")
-        ok = rc.verify_deployment(ctx, test_github_pages_url, test_version, computed_hash)
-        if not ok:
-            print("[!] Incohérence détectée sur dist/ — le CDN peut ne pas avoir propagé.", file=sys.stderr)
-        print(f"\n[*] Vérification de la documentation déployée sur {test_doc_url}...")
-        ok_doc = rc.verify_doc_deployment(ctx, test_doc_url)
-        if not ok_doc:
-            print("[!] Documentation distante non vérifiée — GitHub Pages peut encore être en cours de déploiement.", file=sys.stderr)
+        # 9. Vérification réseau (optionnelle)
+        if args.verify:
+            print(f"\n[*] Vérification de cohérence sha256 sur {test_github_pages_url}...")
+            print(f"    (version={test_version}, sha256={computed_hash[:16]}...)")
+            ok = rc.verify_deployment(ctx, test_github_pages_url, test_version, computed_hash)
+            if not ok:
+                print("[!] Incohérence détectée sur dist/ — le CDN peut ne pas avoir propagé.", file=sys.stderr)
+            print(f"\n[*] Vérification de la documentation déployée sur {test_doc_url}...")
+            ok_doc = rc.verify_doc_deployment(ctx, test_doc_url)
+            if not ok_doc:
+                print("[!] Documentation distante non vérifiée — GitHub Pages peut encore être en cours de déploiement.", file=sys.stderr)
 
-    # 9. Nettoyage
-    if not args.keep_dist:
-        rc.cleanup_dist(ctx)
-
-    # 10. Vérification des conditions spéciales (informationnel seulement, sans blocage)
-    _report_release_conditions(prod_version, test_version)
+        # 10. Tag Git et Release GitHub sur le repo de test (si socle modifié ou aucune release sur Outiiil)
+        release_test_url = None
+        if socle_a_changer:
+            print(f"\n[*] Release de test déclenchée ({raison_socle})...")
+            rc.create_git_tag(
+                test_remote_url, args.test_branch, test_version,
+                commit_message=f"Test release {test_version}",
+            )
+            created, _ = rc.publish_github_release(
+                owner, test_repo_name, test_version, zip_dest_path,
+                title=f"Outiiil-test {test_version}",
+                target_branch=args.test_branch,
+                notes=f"Pré-déploiement Outiiil v{test_version} (référence prod {prod_version})",
+                replace_existing=True,
+            )
+            if created:
+                release_test_url = f"https://github.com/{owner}/{test_repo_name}/releases/tag/{test_version}"
+        else:
+            print(f"\n[*] Le socle n'a pas changé par rapport à Outiiil ({raison_socle}) : "
+                  f"tag Git et release GitHub sautés sur {owner}/{test_repo_name} "
+                  f"(le zip local {zip_filename} reste disponible).")
+    finally:
+        # 11. Nettoyage de dist/
+        if not args.keep_dist:
+            rc.cleanup_dist(ctx)
 
     print("\n" + "=" * 55)
     print("  Test pré-déploiement terminé !")
@@ -276,6 +287,7 @@ def main():
     print(f"  - zip socle    : {zip_filename}")
     print(f"  - URL runtime  : {test_github_pages_url}")
     print(f"  - doc en ligne : {test_doc_url}")
+    print(f"  - release test : {release_test_url or '(aucune - socle inchangé par rapport à Outiiil)'}")
     print("  -> Installez le zip socle dans Chrome (mode développeur) pour tester.")
     print("  -> Vérifiez également le rendu de la doc en ligne ci-dessus.")
     print("=" * 55)

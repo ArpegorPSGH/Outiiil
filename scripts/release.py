@@ -6,11 +6,13 @@ Orchestrateur de release automatisé pour Outiiil.
 Workflow :
   1. Vérifie que le répertoire de travail Git est propre.
   2. Récupère la version actuelle depuis manifest.json.
-  3. Compile le dossier `dist/` complet (runtime.js, runtime.css, version.json, images/).
+  3. Compile le dossier `dist/` complet (runtime.js, runtime.css, version.json, images.).
   4. Génère l'archive zip de distribution (`Outiiil-vX.Y.zip` : manifest.json,
-     js/background.js, js/bridge.js, dist/) — uniquement si le socle a changé.
-   5. Déploie le contenu de `dist/` sur la branche distante `release`.
-  6. Crée/étiquette le tag Git et crée la Release GitHub (via gh CLI si présent).
+     js/background.js, js/bridge.js, dist/) — uniquement si le socle a changé
+     ou s'il n'existe pas encore de release GitHub.
+  5. Déploie le contenu de `dist/` sur la branche distante `release`.
+  6. Crée/étiquette le tag Git et crée la Release GitHub (via gh CLI si présent)
+     — uniquement si le socle a changé ou s'il n'existe pas encore de release.
   7. Nettoie le dossier `dist/` local.
 
 Ce script utilise `scripts/lib/release_common.py` pour le code partagé avec
@@ -27,6 +29,7 @@ import re
 import shutil
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -77,10 +80,20 @@ def verifier_socle_a_changer(version):
     qui définit ce qui a été release.
 
     Retourne (a_changer, reason, latest_version). Un simple bump de version ne
-    déclenche pas une nouvelle archive zip / release GitHub. latest_version est
-    la version taguée de la dernière release (None si indisponible).
+    déclenche pas une nouvelle archive zip / release GitHub. En l'absence de
+    release existante sur GitHub, retourne True pour déclencher la release.
+    latest_version est la version taguée de la dernière release (None si indisponible).
     """
-    api_url = 'https://api.github.com/repos/ArpegorPSGH/Outiiil/releases/latest'
+    owner, repo = None, None
+    try:
+        remote_url = rc.get_remote_url()
+        owner, repo = rc.get_repo_owner_repo(remote_url)
+    except (Exception, SystemExit):
+        pass
+    owner = owner or 'ArpegorPSGH'
+    repo = repo or 'Outiiil'
+
+    api_url = f'https://api.github.com/repos/{owner}/{repo}/releases/latest'
     zip_url = None
     latest_version = None
     try:
@@ -94,6 +107,10 @@ def verifier_socle_a_changer(version):
             if name.endswith('.zip'):
                 zip_url = asset.get('browser_download_url')
                 break
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return True, f"aucune release existante sur GitHub ({owner}/{repo})", latest_version
+        return True, f"impossible de lire la dernière release GitHub: {e}", latest_version
     except Exception as e:
         return True, f"impossible de lire la dernière release GitHub: {e}", latest_version
 
@@ -203,49 +220,98 @@ def verifier_socle_a_changer(version):
         return False, "aucune modification du socle détectée depuis la dernière release", latest_version
 
 
-def _check_release_conditions(version):
+def evaluer_conditions_release(version, remote_url=None, branch_release=BRANCH_RELEASE):
+    """Évalue les conditions de release en comparant l'état local aux références
+    du dépôt principal (Outiiil) :
+      1. Dernière release GitHub sur Outiiil (changement de socle ou absence de release).
+      2. Dernier push sur la branche `release` d'Outiiil (modifications depuis `source_commit`,
+         ou absence de push existant).
+      3. Version courante comparée à la dernière release GitHub et au dernier push `release`.
+
+    Cette fonction est partagée entre `release.py` et `test_prod.py` afin que
+    le pré-déploiement utilise exactement les mêmes références de comparaison.
     """
-    Vérifie les trois conditions spéciales avant une release et demande
-    confirmation à l'utilisateur si l'une d'elles est remplie :
-
-    1. Changement de socle (manifest + background + bridge, HORS icônes/version)
-       par rapport à la dernière release GitHub → un nouveau zip/tag/release est nécessaire.
-    2. Aucune modification du code source (socle + runtime) en dehors du numéro de version
-       → le release ne fait que répéter le même code avec une version différente.
-    3. Version identique ou inférieure à la dernière release → probablement oubli d'incrémenter.
-
-    Returns (socle_a_changer, raison_socle, latest_version) pour réutilisation ultérieure.
-    """
-    print("[*] Vérification des conditions spéciales avant release...")
-
-    # Conditions 1 & 3 : check du socle + version depuis la dernière release GitHub
     socle_a_changer, raison_socle, latest_version = verifier_socle_a_changer(version)
+    push_info = rc.get_release_branch_push_info(remote_url, branch_release)
 
     issues = []
 
-    # Condition 1 : changement de socle
+    # Condition 1 : changement de socle (ou absence de release GitHub)
     if socle_a_changer:
         issues.append(f"CHANGEMENT DE SOCLE : {raison_socle}")
 
-    # Condition 3 : version identique ou inférieure
+    # Condition 3 : version identique ou inférieure (release GitHub ou dernier push release)
     if latest_version and rc.compare_versions(version, latest_version) <= 0:
         issues.append(
             f"VERSION : la version courante ({version}) est identique ou inférieure "
             f"à la dernière release ({latest_version})"
         )
+    elif push_info["has_push"] and push_info["version"] and rc.compare_versions(version, push_info["version"]) <= 0:
+        issues.append(
+            f"VERSION : la version courante ({version}) est identique ou inférieure "
+            f"au dernier push sur '{branch_release}' ({push_info['version']})"
+        )
 
-    # Condition 2 : aucune modification hors numéro de version
-    no_code_changes = False
-    last_tag, changed_files = rc.get_changed_files_since_tag()
-    if last_tag and changed_files:
-        non_manifest = [f for f in changed_files if f != "manifest.json"]
-        if not non_manifest and "manifest.json" in changed_files:
-            no_code_changes = True
-            issues.append(
-                "AUCUNE MODIFICATION : seul le numéro de version a changé "
-                f"(diff depuis {last_tag} : {changed_files})"
-            )
+    # Condition 2 : aucune modification hors numéro de version depuis le dernier push sur release
+    if push_info["has_push"]:
+        if push_info["diff_ok"]:
+            changed_files = push_info["changed_files"]
+            src_short = (push_info["source_commit"] or "")[:7]
+            if not changed_files:
+                if not rc.has_working_tree_changes():
+                    issues.append(
+                        f"AUCUNE MODIFICATION : aucun fichier modifié depuis le dernier push "
+                        f"sur '{branch_release}' (commit {src_short})"
+                    )
+            else:
+                non_manifest = [f for f in changed_files if f != "manifest.json"]
+                if not non_manifest and "manifest.json" in changed_files:
+                    issues.append(
+                        f"AUCUNE MODIFICATION : seul le numéro de version a changé "
+                        f"depuis le dernier push sur '{branch_release}' "
+                        f"(diff depuis {src_short} : {changed_files})"
+                    )
+        else:
+            # Fallback si source_commit absent ou inaccessible
+            last_tag, changed_files = rc.get_changed_files_since_tag()
+            if last_tag and changed_files:
+                non_manifest = [f for f in changed_files if f != "manifest.json"]
+                if not non_manifest and "manifest.json" in changed_files:
+                    issues.append(
+                        "AUCUNE MODIFICATION : seul le numéro de version a changé "
+                        f"(diff depuis {last_tag} : {changed_files})"
+                    )
 
+    return {
+        "socle_a_changer": socle_a_changer,
+        "raison_socle": raison_socle,
+        "latest_version": latest_version,
+        "push_info": push_info,
+        "issues": issues,
+    }
+
+
+def _check_release_conditions(version, remote_url=None):
+    """
+    Vérifie les conditions spéciales avant une release et demande
+    confirmation à l'utilisateur si l'une d'elles est remplie :
+
+    1. Changement de socle (ou absence de release GitHub) par rapport à la
+       dernière release GitHub → un nouveau zip/tag/release est nécessaire.
+    2. Aucune modification du code source (socle + runtime) en dehors du numéro de version
+       depuis le dernier push sur la branche `release`.
+    3. Version identique ou inférieure à la dernière release / dernier push.
+
+    Returns (socle_a_changer, raison_socle, latest_version, push_info).
+    """
+    print("[*] Vérification des conditions spéciales avant release...")
+    cond = evaluer_conditions_release(version, remote_url=remote_url, branch_release=BRANCH_RELEASE)
+
+    if not cond["push_info"]["has_push"]:
+        print(f"[*] Aucun push existant détecté sur la branche '{BRANCH_RELEASE}' : "
+              f"le push initial sera effectué.")
+
+    issues = cond["issues"]
     if issues:
         print("\n" + "=" * 60)
         print("  ⚠️  CONDITIONS SPÉCIALES — CONFIRMATION REQUISE")
@@ -262,7 +328,7 @@ def _check_release_conditions(version):
             sys.exit(0)
         print()
 
-    return socle_a_changer, raison_socle, latest_version
+    return cond["socle_a_changer"], cond["raison_socle"], cond["latest_version"], cond["push_info"]
 
 
 def main():
@@ -286,13 +352,16 @@ def main():
 
     print(f"[*] Version cible pour la release : {version}")
     tag_name = version
+    remote_url = rc.get_remote_url()
 
     # --- Vérification des conditions spéciales (avant build) ---
-    # Détecte : (1) changement de socle, (2) aucune modification hors version,
-    # (3) version identique ou inférieure à la dernière release.
+    # Détecte : (1) changement de socle / absence de release, (2) aucune modification hors version
+    # depuis le dernier push sur release, (3) version identique ou inférieure.
     # Si l'une de ces conditions est remplie, demande confirmation à l'utilisateur.
     # Le résultat du check du socle est réutilisé plus bas pour décider de la création du zip.
-    socle_a_changer, raison_socle, latest_version_check = _check_release_conditions(version)
+    socle_a_changer, raison_socle, latest_version_check, push_info = _check_release_conditions(
+        version, remote_url=remote_url
+    )
 
     # 3. Compilation du runtime dans dist/ et génération de la documentation
     rc.build_runtime(ctx)
@@ -307,7 +376,7 @@ def main():
     # 3b. Génération complète de la documentation dans .doc_build/site/
     rc.build_documentation(ctx, full=True)
 
-    # 4. Génération de l'archive zip (uniquement si le socle a changé)
+    # 4. Génération de l'archive zip (uniquement si le socle a changé ou en l'absence de release)
     # (Le check du socle a été effectué avant le build dans _check_release_conditions.)
     zip_filename = None
     zip_dest_path = None
@@ -324,7 +393,6 @@ def main():
               f"push de la distribution sur release uniquement.")
 
     # 5. Déploiement sur release (dist/ + doc/)
-    remote_url = rc.get_remote_url()
     print(f"[*] Déploiement du runtime et de la documentation sur '{BRANCH_RELEASE}' (remote : {remote_url})...")
 
     commit_hash = rc.deploy_dist_to_branch(
@@ -342,28 +410,24 @@ def main():
         print("[!] Documentation distante non vérifiée après release (propagation CDN possible).",
               file=sys.stderr)
 
-    # 6. Création (ou re-création en force) du tag Git (uniquement si le socle a changé)
+    # 6. Création (ou re-création en force) du tag Git (uniquement si le socle a changé / absence de release)
     if socle_a_changer:
-        print(f"[*] Création du tag Git {tag_name}...")
-        with tempfile.TemporaryDirectory() as temp_tag_dir:
-            rc.run_cmd(f'git clone --single-branch --branch {BRANCH_RELEASE} "{remote_url}" "{temp_tag_dir}"')
-            rc.run_cmd(f'git tag -fa {tag_name} -m "Release {version}"', cwd=temp_tag_dir)
-            rc.run_cmd(f"git push -f origin {tag_name}", cwd=temp_tag_dir)
-            print(f"  -> Tag Git {tag_name} créé et poussé.")
+        rc.create_git_tag(remote_url, BRANCH_RELEASE, tag_name, commit_message=f"Release {version}")
 
-    # 7. Publication de la Release GitHub (uniquement si le socle a changé)
+    # 7. Publication de la Release GitHub (uniquement si le socle a changé / absence de release)
     if socle_a_changer:
-        print(f"[*] Publication de la release GitHub pour le tag {tag_name}...")
-        gh_available = shutil.which("gh") is not None
-        if gh_available:
-            cmd_gh = f'gh release create {tag_name} "{zip_dest_path}" --title "Outiiil {version}" --target {BRANCH_RELEASE} --notes "Mise à jour dynamique Outiiil v{version}"'
-            res_gh = rc.run_cmd(cmd_gh)
-            print(f"  -> Release GitHub créée avec succès via gh CLI : {res_gh}")
-        else:
-            print(f"  -> GitHub CLI (gh) non détecté. Vous pouvez créer la release manuellement "
-                  f"sur GitHub en y joignant {zip_filename}.")
+        owner, repo = rc.get_repo_owner_repo(remote_url)
+        owner = owner or "ArpegorPSGH"
+        repo = repo or "Outiiil"
+        rc.publish_github_release(
+            owner, repo, tag_name, zip_dest_path,
+            title=f"Outiiil {version}",
+            target_branch=BRANCH_RELEASE,
+            notes=f"Mise à jour dynamique Outiiil v{version}",
+            replace_existing=False,
+        )
     else:
-        print(f"  -> Aucune archive zip/tag/release : le socle n'a pas changé.")
+        print("  -> Aucune archive zip/tag/release : le socle n'a pas changé.")
 
     # 8. Nettoyage local du dossier dist/ et des archives zip socle
     rc.cleanup_dist(ctx)
@@ -372,9 +436,10 @@ def main():
     # Nettoyer les zips de test restants (on suppose que les tests sont terminés)
     rc.cleanup_test(BASE_DIR)
 
+    tag_summary = f" + tag {tag_name}" if socle_a_changer else ""
     print("========================================")
     print(f" Release {version} terminée avec succès !")
-    print(f" - {BRANCH_RELEASE:<12}: runtime + doc déployés + tag {tag_name}")
+    print(f" - {BRANCH_RELEASE:<12}: runtime + doc déployés{tag_summary}")
     print(f" - doc en ligne: {ctx.doc_url}")
     print(f" - artefact    : {zip_filename or '(none - socle inchangé)'}")
     print(f" - branche     : reste sur {branche_origine} en mode DEV")

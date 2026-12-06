@@ -10,11 +10,13 @@ Pour comprendre l'architecture interne, référez-vous à [`documentation/foncti
 
 ## 0. Règle impérative : maintien de la documentation
 
-Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du maintien à jour de **l'ensemble des fichiers du dossier [`documentation/`](../documentation/)** ainsi que des **commentaires JSDoc dans les sources [`js/`](../js/)** :
+Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du maintien à jour de **l'ensemble des fichiers du dossier [`documentation/`](../documentation/)**, de [`AGENTS.md`](../AGENTS.md), de [`README.md`](../README.md) ainsi que des **commentaires JSDoc dans les sources [`js/`](../js/)** :
 - **[`documentation/developpement.md`](developpement.md)** : Mettre à jour dès qu'une API du framework, une convention, une procédure d'ajout, un script de build/release ou une bonne pratique évolue.
 - **[`documentation/fonctionnement.md`](fonctionnement.md)** : Mettre à jour si l'architecture interne, les mécanismes de stockage/synchronisation ou les workflows techniques changent.
 - **[`documentation/utilisation.md`](utilisation.md)** : Mettre à jour dès qu'une fonctionnalité visible par l'utilisateur est ajoutée, modifiée ou supprimée.
 - **[`documentation/installation.md`](installation.md)** : Mettre à jour si la procédure d'installation/mise à jour, les permissions ou la compatibilité navigateur changent.
+- **[`AGENTS.md`](../AGENTS.md)** : Mettre à jour si la structure ou le contenu de [`documentation/`](../documentation/), les points d'entrée de la documentation technique auto-générée ou les restrictions critiques pour l'IA évoluent (sans y dupliquer le contenu déjà détaillé dans [`documentation/`](../documentation/)).
+- **[`README.md`](../README.md)** : Mettre à jour si la présentation générale du projet, les liens vers la documentation/les instructions/le point d'entrée IA, les modalités de contribution ou les informations d'accès public changent.
 - **Liens cliquables d'accès direct :** Toutes les références dans [`documentation/`](../documentation/) (autres guides du dossier, sections internes, fichiers ou dossiers du dépôt, scripts, classes documentées, URLs) doivent être rédigées sous forme de **liens Markdown cliquables d'accès direct** :
   - guide frère : `[nom](fonctionnement.md)` ou `[nom](installation.md#ancre)` ;
   - section interne : `[section 4.3](#43-conventions-jsdoc-et-tags-pour-la-documentation-automatique)` ;
@@ -22,7 +24,7 @@ Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du main
   - ressource externe : URL explicite `[libellé](https://...)`.
 - **Commentaires JSDoc des sources ([`js/`](../js/)) :** Créer et maintenir à jour la description et la signature JSDoc de **toutes** les classes, méthodes, fonctions (paramètres d'entrée inclus), propriétés (statiques et d'instance), ainsi que des variables et constantes globales ou de niveau module (voir [section 4.3](#43-conventions-jsdoc-et-tags-pour-la-documentation-automatique)). Le code doit par ailleurs être **extensivement commenté** (commentaires inline expliquant le *quoi* à haut niveau de chaque bloc et le *pourquoi* des logiques non triviales ; voir [section 4.4](#44-conventions-de-visibilité-de-nommage-et-de-commentaire)).
 
-> **Rappel [`bundle_sources.json`](../bundle_sources.json) :** Les guides manuels ci-dessus sont listés dans la clé `"docs"` de [`bundle_sources.json`](../bundle_sources.json). Tout ajout ou renommage de ceux-ci doit y être reporté pour qu'il soit intégré au bundle et visible dans [`BoiteDocumentation`](../js/class/boite/Documentation.js). La documentation technique auto-générée (référence API, diagrammes de classes et diagrammes de flux) n'est **pas** embarquée dans `dist/runtime.js` ni dans [`BoiteDocumentation`](../js/class/boite/Documentation.js).
+> **Rappel [`bundle_sources.json`](../bundle_sources.json) :** Les guides manuels de [`documentation/`](../documentation/) ci-dessus sont listés dans la clé `"docs"` de [`bundle_sources.json`](../bundle_sources.json). Tout ajout ou renommage de ceux-ci doit y être reporté pour qu'il soit intégré au bundle et visible dans [`BoiteDocumentation`](../js/class/boite/Documentation.js). La documentation technique auto-générée (référence API, diagrammes de classes et diagrammes de flux) n'est **pas** embarquée dans `dist/runtime.js` ni dans [`BoiteDocumentation`](../js/class/boite/Documentation.js).
 
 ### Documentation technique auto-générée (API et diagrammes)
 
@@ -32,7 +34,7 @@ Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du main
   1. Installez et vérifiez les dépendances du projet une seule fois : `python scripts/install_deps.py` ([`scripts/install_deps.py`](../scripts/install_deps.py)) installe [`requirements-doc.txt`](../requirements-doc.txt) (`mkdocs`, `mkdocs-material`) et vérifie/installe automatiquement `node`, `git` et `gh` si absents (utilisez `--check` pour vérifier sans installer, `--upgrade` pour mettre à jour ou `--no-gh` pour ignorer `gh`).
   2. Double-cliquez sur [`ouvrir_doc.bat`](../ouvrir_doc.bat) à la racine du dépôt (ou exécutez `python scripts/serve_doc.py` via [`scripts/serve_doc.py`](../scripts/serve_doc.py)) pour générer la documentation de façon incrémentale puis l'ouvrir automatiquement dans votre navigateur.
   3. Pour générer uniquement le site sans serveur : `python scripts/build_docs.py` ([`scripts/build_docs.py`](../scripts/build_docs.py) — options : `--full` pour forcer un rebuild complet, `--max-depth N` pour ajuster la profondeur des diagrammes de flux, `--clean` pour purger le cache, `--output DIR` pour choisir le dossier cible).
-- **Pré-déploiement ([`scripts/test_prod.py`](../scripts/test_prod.py)) :** `python scripts/test_prod.py [--verify]` compile également la documentation complète (`scripts/build_docs.py --full`) et la déploie dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur le dépôt de test (ex. `https://<owner>.github.io/Outiiil-test/doc/`) afin de valider la documentation en conditions réelles avant toute release (voir [section 5.3](#53-tests-de-pré-déploiement-simulation-production-dev_mode--false)).
+- **Pré-déploiement ([`scripts/test_prod.py`](../scripts/test_prod.py)) :** `python scripts/test_prod.py [--verify]` compile également la documentation complète (`scripts/build_docs.py --full`) et la déploie dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur le dépôt de test (ex. `https://<owner>.github.io/Outiiil-test/doc/`) — tout en créant au besoin le tag et la release GitHub sur ce dépôt de test — afin de valider le déploiement et la documentation en conditions réelles avant toute release (voir [section 5.3](#53-tests-de-pré-déploiement-simulation-production-dev_mode--false)).
 - **Déploiement en release :** `python scripts/release.py` ([`scripts/release.py`](../scripts/release.py)) lance automatiquement un build complet (`scripts/build_docs.py --full`) et déploie le site généré dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur la branche `release` (voir [section 5.4](#54-effectuer-une-release-scriptsreleasepy)). Aucun artefact généré (`.doc_cache/`, `.doc_build/`, `doc/`) n'est suivi dans Git sur `dev`.
 
 ---
@@ -385,6 +387,10 @@ Le code doit être **extensivement commenté** :
 
 ## 5. Tests, pré-déploiement et release
 
+> **Règles impératives de parité (dev / pré-déploiement / production) :**
+> - **Parité dev / production (`DEV_MODE = true` vs `DEV_MODE = false`) :** L'intégralité de l'extension doit pouvoir fonctionner en mode développement comme en mode production, avec les adaptations nécessaires lorsque les deux environnements diffèrent (chargement local vs distant dans [`js/background.js`](../js/background.js) et [`js/runtime_init.js`](../js/runtime_init.js), documentation, résolution d'URLs, etc.).
+> - **Parité pré-déploiement / déploiement ([`scripts/test_prod.py`](../scripts/test_prod.py) vs [`scripts/release.py`](../scripts/release.py)) :** Le pré-déploiement et le déploiement doivent être constamment maintenus identiques dans leur fonctionnement (en s'appuyant sur la logique partagée dans [`scripts/lib/release_common.py`](../scripts/lib/release_common.py)), en adaptant si besoin l'adresse exacte de récupération des données (URLs, nom de dépôt, branche déployée, préfixe d'archive) pour qu'elle corresponde au répertoire réellement utilisé (`Outiiil-test` en pré-déploiement, `Outiiil` en production). **Seule exception :** la référence pour le calcul de différence dans le cadre d'un pré-déploiement reste la dernière release / le dernier push `release` du répertoire principal (`Outiiil`).
+
 ### 5.1 Catalogue des tests
 
 Tous les niveaux de test sont décrits ci-dessous ; les sections [5.2](#52-tests-en-mode-développement-dev_mode--true) et [5.3](#53-tests-de-pré-déploiement-simulation-production-dev_mode--false) précisent lesquels sont exécutés en mode développement et en pré-déploiement.
@@ -434,7 +440,7 @@ Tests exécutés (locaux, rapides, sans réseau) : **statiques et build** ([5.1.
 
 ### 5.3 Tests de pré-déploiement (simulation production, `DEV_MODE = false`)
 
-Avant toute release officielle, validez l'extension dans des conditions identiques à la production (`DEV_MODE = false`) à l'aide du script [`scripts/test_prod.py`](../scripts/test_prod.py), sans créer de tag Git ni de release GitHub.
+Avant toute release officielle, validez l'extension dans des conditions identiques à la production (`DEV_MODE = false`) à l'aide du script [`scripts/test_prod.py`](../scripts/test_prod.py) sur un dépôt secondaire de test (`Outiiil-test`), sans toucher à la branche `release`, aux tags ni aux releases du dépôt principal `Outiiil`.
 
 Tests exécutés : **tous les tests dev** ([5.1.1](#511-tests-statiques-et-build) à [5.1.3](#513-tests-danalyse-et-dintégration-dom-jsdom)), puis **suite E2E complète** ([5.1.4](#514-tests-e2e-playwright)) sur l'ensemble des navigateurs supportés (desktop et smartphone).
 
@@ -442,7 +448,7 @@ Tests exécutés : **tous les tests dev** ([5.1.1](#511-tests-statiques-et-build
 
 1. Disposez d'un dépôt GitHub secondaire (par défaut `Outiiil-test`) appartenant au même propriétaire que `origin`, avec **GitHub Pages** activé sur sa branche `test`.
 2. Assurez-vous que toutes vos modifications sont commitées (état Git propre) — sinon utilisez `--no-commit-check` uniquement pour des essais locaux ponctuels.
-3. Vérifiez que les dépendances et les tests dev passent (`python scripts/install_deps.py --check` via [`scripts/install_deps.py`](../scripts/install_deps.py), tests statiques, unitaires et DOM).
+3. Vérifiez que les dépendances et les tests dev passent (`python scripts/install_deps.py --check` via [`scripts/install_deps.py`](../scripts/install_deps.py), tests statiques, unitaires et DOM), et que l'outil `gh` (GitHub CLI) est authentifié pour publier automatiquement la release.
 
 #### 5.3.2 Lancement de [`scripts/test_prod.py`](../scripts/test_prod.py)
 
@@ -459,12 +465,13 @@ Options disponibles :
 - `--keep-dist` : conserve le dossier `dist/` local après exécution.
 
 Le script exécute automatiquement :
-1. Le build du runtime ([`build_bundle.py`](../scripts/lib/build_bundle.py)) avec la version de test et l'URL `https://<owner>.github.io/<test-repo>/dist/` pour le calcul de `socle_hash`.
-2. La vérification locale du hash SHA-256 de `dist/`.
+1. La comparaison (informative, non bloquante) avec la **dernière release GitHub** et le **dernier push sur la branche `release`** du dépôt principal `Outiiil` (en l'absence de release ou de push existant sur `Outiiil`, la release de test et le push sont tous deux effectués).
+2. Le build du runtime ([`build_bundle.py`](../scripts/lib/build_bundle.py)) avec la version de test et l'URL `https://<owner>.github.io/<test-repo>/dist/` pour le calcul de `socle_hash`, puis la vérification locale du hash SHA-256 de `dist/`.
 3. La génération complète de la documentation ([`scripts/build_docs.py`](../scripts/build_docs.py) `--full`) pointant vers `https://<owner>.github.io/<test-repo>/doc/`.
-4. Le déploiement de `dist/` et `doc/` (avec `.nojekyll`) sur la branche `test` du dépôt secondaire.
-5. La génération de l'archive zip socle `Outiiil-test-<version_test>.zip` configurée avec `DEV_MODE = false`, `SOCLE_HASH` patché, `DEPLOYED_BRANCH = 'test'` et `BASE_UPDATE_URL` pointant vers le dépôt de test (l'archive est conservée à la racine pour installation manuelle).
-6. La vérification distante (`--verify`) et un rapport informatif (non bloquant) des conditions spéciales de release.
+4. La génération systématique de l'archive zip socle locale `Outiiil-test-<version_test>.zip` configurée avec `DEV_MODE = false`, `SOCLE_HASH` patché, `DEPLOYED_BRANCH = 'test'`, `GITHUB_REPO = '<test-repo>'`, `GITHUB_ZIP_PREFIX = 'Outiiil-test-'` et `BASE_UPDATE_URL` pointant vers le dépôt de test (l'archive est conservée à la racine pour installation manuelle).
+5. Le déploiement (`push`) de `dist/` et `doc/` (avec `.nojekyll`) sur la branche `test` du dépôt secondaire, suivi de la vérification distante optionnelle (`--verify`).
+6. La création du tag Git `<version_test>` et la publication de la Release GitHub sur le dépôt secondaire (`Outiiil-test`) avec `Outiiil-test-<version_test>.zip` en asset, si le socle a changé par rapport à la dernière release d'`Outiiil` (ou si aucune release n'existe encore sur `Outiiil`). Sinon, le tag et la release de test sont sautés tout en conservant le zip local.
+7. Le nettoyage local de `dist/` (sauf `--keep-dist`) et un rapport informatif (non bloquant) des conditions spéciales de release.
 
 #### 5.3.3 Validation navigateur et suite E2E avant release
 
@@ -487,14 +494,14 @@ Le script exécute automatiquement :
 #### 5.4.2 Déroulement de `python scripts/release.py`
 
 1. **Contrôle initial :** vérifie que Git est propre et lit la version cible dans [`manifest.json`](../manifest.json).
-2. **Vérification des conditions spéciales :** compare le socle local au zip de la dernière release GitHub et contrôle l'historique depuis le dernier tag. Une confirmation interactive `[y/N]` est demandée si :
-   - le **socle** ([`manifest.json`](../manifest.json), [`js/background.js`](../js/background.js), [`js/bridge.js`](../js/bridge.js), icônes — hors numéro de version et constantes serveur) a changé ;
-   - la version de [`manifest.json`](../manifest.json) est identique ou inférieure à la dernière release GitHub ;
-   - aucun fichier autre que [`manifest.json`](../manifest.json) n'a été modifié depuis le dernier tag.
+2. **Vérification des conditions spéciales :** compare le socle local au zip de la dernière release GitHub et contrôle l'historique depuis le dernier push sur `release` (`source_commit` dans `dist/version.json` sur `origin/release`, avec repli sur le dernier tag). En l'absence de release ou de push existant, la release et le push sont effectués. Une confirmation interactive `[y/N]` est demandée si :
+   - le **socle** ([`manifest.json`](../manifest.json), [`js/background.js`](../js/background.js), [`js/bridge.js`](../js/bridge.js), icônes — hors numéro de version et constantes serveur) a changé ou s'il n'existe encore aucune release GitHub ;
+   - la version de [`manifest.json`](../manifest.json) est identique ou inférieure à la dernière release GitHub ou au dernier push sur `release` ;
+   - aucun fichier (ou uniquement [`manifest.json`](../manifest.json)) n'a été modifié depuis le dernier push sur `release`.
 3. **Build & vérification locale :** génère `dist/` via [`build_bundle.py`](../scripts/lib/build_bundle.py), vérifie le SHA-256 local de `dist/`, puis génère la documentation complète ([`scripts/build_docs.py`](../scripts/build_docs.py) `--full`).
-4. **Archive socle (conditionnelle) :** si le socle a changé, génère `Outiiil-v<version>.zip` (`DEV_MODE = false`, `SOCLE_HASH` patché, `BASE_UPDATE_URL` prod). Sinon, aucune archive zip, aucun tag Git et aucune release GitHub ne sont créés : seul le runtime/doc est mis à jour.
+4. **Archive socle (conditionnelle) :** si le socle a changé ou s'il n'existe encore aucune release GitHub, génère `Outiiil-v<version>.zip` (`DEV_MODE = false`, `SOCLE_HASH` patché, `BASE_UPDATE_URL` prod). Sinon, aucune archive zip, aucun tag Git et aucune release GitHub ne sont créés : seul le runtime/doc est mis à jour.
 5. **Déploiement sur `release` :** déploie `dist/` et `doc/` (avec `.nojekyll`) sur la branche distante `release`, puis vérifie la cohérence SHA-256 du runtime distant et la disponibilité de la documentation en ligne (`verify_deployment` et `verify_doc_deployment`).
-6. **Tag Git & Release GitHub (si le socle a changé) :** crée/met à jour le tag `<version>` sur `release` et publie la Release GitHub ([`https://github.com/ArpegorPSGH/Outiiil/releases`](https://github.com/ArpegorPSGH/Outiiil/releases)) avec `Outiiil-v<version>.zip` via `gh release create` (ou invite à la publier manuellement si `gh` est absent).
+6. **Tag Git & Release GitHub (si le socle a changé ou s'il n'existe encore aucune release GitHub) :** crée/met à jour le tag `<version>` sur `release` et publie la Release GitHub ([`https://github.com/ArpegorPSGH/Outiiil/releases`](https://github.com/ArpegorPSGH/Outiiil/releases)) avec `Outiiil-v<version>.zip` via `gh release create` (ou invite à la publier manuellement si `gh` est absent).
 7. **Nettoyage :** supprime `dist/` local, `Outiiil-v<version>.zip` et les éventuels artefacts `Outiiil-test-*` restants ; votre dépôt local reste sur sa branche d'origine (`dev`).
 
 #### 5.4.3 Rollback d'une release ([`scripts/rollback.py`](../scripts/rollback.py))

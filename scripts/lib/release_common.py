@@ -214,6 +214,10 @@ def get_latest_github_release_version(owner, repo):
             data = json.loads(resp.read().decode('utf-8'))
         version = data.get('tag_name') or data.get('name')
         return version, None
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return None, "aucune release existante sur GitHub"
+        return None, str(e)
     except Exception as e:
         return None, str(e)
 
@@ -242,9 +246,84 @@ def get_changed_files_since_tag(tag=None):
     return tag, [f.strip() for f in changed.splitlines() if f.strip()]
 
 
+def get_release_branch_push_info(remote_url=None, branch="release"):
+    """Inspecte le dernier push sur la branche de release du dépôt principal.
+
+    Vérifie l'existence de la branche distante via `git ls-remote`, la récupère
+    via `git fetch` (sans modifier les branches locales), puis lit `dist/version.json`
+    afin de déterminer s'il existe déjà un push de distribution et quel commit
+    source (`source_commit`) a servi à le construire.
+
+    Returns:
+        dict: Informations sur le dernier push (`branch_exists`, `has_push`,
+              `head_sha`, `version`, `sha256`, `socle_hash`, `source_commit`,
+              `changed_files`, `diff_ok`).
+    """
+    info = {
+        "branch_exists": False,
+        "has_push": False,
+        "head_sha": None,
+        "version": None,
+        "sha256": None,
+        "socle_hash": None,
+        "source_commit": None,
+        "changed_files": [],
+        "diff_ok": False,
+    }
+
+    remote = remote_url or "origin"
+    ls_out = run_cmd(f'git ls-remote --heads "{remote}" {branch}', check=False)
+    if not ls_out:
+        return info
+
+    head_sha = ls_out.splitlines()[0].split()[0]
+    info["branch_exists"] = True
+    info["head_sha"] = head_sha
+
+    # Récupérer l'état distant sans toucher à la copie de travail locale
+    run_cmd(f'git fetch "{remote}" refs/heads/{branch}', check=False)
+    version_json_str = get_file_from_commit(head_sha, "dist/version.json")
+    if not version_json_str:
+        return info
+
+    try:
+        version_data = json.loads(version_json_str)
+    except Exception:
+        return info
+
+    info["has_push"] = True
+    info["version"] = version_data.get("version")
+    info["sha256"] = version_data.get("sha256")
+    info["socle_hash"] = version_data.get("socle_hash")
+    source_commit = version_data.get("source_commit")
+    info["source_commit"] = source_commit
+
+    if source_commit:
+        obj_type = run_cmd(f"git cat-file -t {source_commit}", check=False)
+        if obj_type == "commit":
+            diff_out = run_cmd(f"git diff --name-only {source_commit}..HEAD", check=False)
+            info["changed_files"] = [f.strip() for f in diff_out.splitlines() if f.strip()]
+            info["diff_ok"] = True
+
+    return info
+
+
 # --------------------------------------------------------------------------- #
 #  Git helpers
 # --------------------------------------------------------------------------- #
+
+def has_working_tree_changes(ignore_dist=True, extra_ignores=None):
+    """Retourne True s'il existe des modifications non commitées dans le répertoire de travail."""
+    status = run_cmd("git status --porcelain")
+    ignores = [" dist/", " .doc_cache/", " .doc_build/", " doc/"]
+    if extra_ignores:
+        ignores.extend(extra_ignores)
+    lines = [
+        line for line in status.splitlines()
+        if not (ignore_dist and any(ign in line for ign in ignores))
+    ]
+    return bool(lines)
+
 
 def verifier_git_propre(ctx, ignore_dist=True, extra_ignores=None):
     """
@@ -587,6 +666,58 @@ def deploy_dist_to_branch(ctx, branch, remote_url, commit_message=None, include_
         else:
             print(f"  -> Aucun changement détecté pour {branch}.")
             return run_cmd("git rev-parse HEAD", cwd=temp_gh_dir)
+
+
+def create_git_tag(remote_url, branch, tag_name, commit_message=None):
+    """Crée (ou met à jour en force) un tag Git sur `branch` du dépôt `remote_url` et le pousse."""
+    print(f"[*] Création du tag Git {tag_name} sur '{branch}'...")
+    msg = commit_message or f"Release {tag_name}"
+    with tempfile.TemporaryDirectory() as temp_tag_dir:
+        run_cmd(f'git clone --single-branch --branch {branch} "{remote_url}" "{temp_tag_dir}"')
+        run_cmd(f'git tag -fa {tag_name} -m "{msg}"', cwd=temp_tag_dir)
+        run_cmd(f"git push -f origin {tag_name}", cwd=temp_tag_dir)
+        print(f"  -> Tag Git {tag_name} créé et poussé.")
+
+
+def publish_github_release(owner, repo, tag_name, zip_path, title, target_branch,
+                           notes, replace_existing=False):
+    """Publie une release GitHub via `gh` CLI en y joignant l'archive zip du socle.
+
+    Args:
+        owner            : str — propriétaire GitHub du dépôt cible.
+        repo             : str — nom du dépôt GitHub cible (ex. 'Outiiil' ou 'Outiiil-test').
+        tag_name         : str — nom du tag Git associé.
+        zip_path         : str — chemin de l'archive zip à joindre en asset.
+        title            : str — titre de la release GitHub.
+        target_branch    : str — branche cible (ex. 'release' ou 'test').
+        notes            : str — notes de release.
+        replace_existing : bool — si True, supprime une éventuelle release existante
+                           portant le même tag avant de la recréer (idempotence en test).
+
+    Returns:
+        tuple[bool, str | None] — (created_via_gh, url_or_output).
+    """
+    print(f"[*] Publication de la release GitHub sur {owner}/{repo} pour le tag {tag_name}...")
+    gh_available = shutil.which("gh") is not None
+    if gh_available:
+        if replace_existing:
+            run_cmd(f'gh release delete {tag_name} --repo {owner}/{repo} --yes', check=False)
+        cmd_gh = (
+            f'gh release create {tag_name} "{zip_path}" '
+            f'--repo {owner}/{repo} '
+            f'--title "{title}" '
+            f'--target {target_branch} '
+            f'--notes "{notes}"'
+        )
+        res_gh = run_cmd(cmd_gh)
+        print(f"  -> Release GitHub créée avec succès via gh CLI : {res_gh}")
+        return True, res_gh
+    else:
+        print(
+            f"  -> GitHub CLI (gh) non détecté. Vous pouvez créer la release manuellement "
+            f"sur https://github.com/{owner}/{repo}/releases en y joignant {os.path.basename(zip_path)}."
+        )
+        return False, None
 
 
 # --------------------------------------------------------------------------- #

@@ -296,7 +296,7 @@ def check_and_install_external_tools(check_only=False, skip_gh=False):
     tools = [
         ("node", "Node.js", ["node", "--version"], True, "requis pour la documentation AST"),
         ("git", "Git", ["git", "--version"], True, "requis pour release/test_prod/rollback"),
-        ("gh", "GitHub CLI", ["gh", "--version"], False, "optionnel, utilisé par release.py et rollback.py"),
+        ("gh", "GitHub CLI", ["gh", "--version"], False, "optionnel, utilisé par release.py, test_prod.py et rollback.py"),
     ]
 
     installer = _SystemInstaller()

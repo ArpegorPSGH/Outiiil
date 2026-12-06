@@ -18,7 +18,7 @@ Utils.register(class Dock {
             <div id="o_toolbarItem5" class="o_toolbarItem" title="Carte"><span id="o_itemMap" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             <div id="o_toolbarItem6" class="o_toolbarItem" title="Préférence"><span id="o_itemParametre" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             <div id="o_toolbarItem7" class="o_toolbarItem" title="Signaler un bug"><span id="o_itemBug" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
-            <div id="o_toolbarItem8" class="o_toolbarItem" title="Documentation"><span id="o_itemDoc"/></div>
+            <div id="o_toolbarItem8" class="o_toolbarItem" title="Documentation"><span id="o_itemDoc" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             </div>`;
         /**
         *

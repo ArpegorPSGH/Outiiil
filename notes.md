@@ -1,4 +1,3 @@
-- Le clic sur le bouton de documentation d'installation du toast de bloquage mise à jour doit renvoyer vers le guide d'installation de la doc automatique de la dernière version servie sur la branche release
 - Intégrer dans doc développement ajout de fonctionnalité dans boîte lorsque décidé
 - Intégrer dans doc développement ajout de script background lancé depuis le foreground lorsque décidé
 - Intégrer les skills de mattpockoc dans Aperant
