@@ -11,24 +11,88 @@
 
 'use strict';
 
+/**
+ * Module Node.js `fs` (lecture/écriture de fichiers système).
+ *
+ * @type {Object}
+ */
 const fs = require('fs');
+/**
+ * Module Node.js `path` (manipulation de chemins).
+ *
+ * @type {Object}
+ */
 const path = require('path');
+/**
+ * Module Node.js `crypto` (hachage cryptographique).
+ *
+ * @type {Object}
+ */
 const crypto = require('crypto');
 
+/**
+ * Racine du projet (répertoire contenant `scripts/` et `js/`).
+ *
+ * @type {string}
+ */
 const BASE_DIR = path.resolve(__dirname, '..', '..');
+/**
+ * Parser AST (acorn) utilisé pour l'analyse syntaxique des sources JS.
+ *
+ * @type {Object}
+ */
 const acorn = require(path.join(BASE_DIR, 'js', 'lib', 'acorn.js'));
 
-const PARSER_VERSION = '1.0.0';
+/**
+ * Version du parseur AST (utilisée pour l'invalidation du cache AST).
+ * À incrémenter à chaque évolution des règles de détection/analyse
+ * (ex. nouveaux types d'écouteurs ou d'événements reconnus) afin que
+ * les fichiers inchangés soient ré-analysés et le cache invalide.
+ *
+ * @type {string}
+ */
+const PARSER_VERSION = '1.1.0';
+/**
+ * Profondeur maximale d'expansion des appels dans les diagrammes de flux.
+ *
+ * @type {number}
+ */
 const MAX_DEPTH_DEFAULT = 3;
 
+/**
+ * Répertoire du cache AST.
+ *
+ * @type {string}
+ */
 const CACHE_DIR = path.join(BASE_DIR, '.doc_cache');
+/**
+ * Sous-répertoire du cache AST.
+ *
+ * @type {string}
+ */
 const AST_CACHE_DIR = path.join(CACHE_DIR, 'ast');
+/**
+ * Répertoire de build de la documentation (`.doc_build/`).
+ *
+ * @type {string}
+ */
 const BUILD_DIR = path.join(BASE_DIR, '.doc_build');
+/**
+ * Répertoire source de la documentation générée (`.doc_build/src/`).
+ *
+ * @type {string}
+ */
 const SRC_DIR = path.join(BUILD_DIR, 'src');
 
 // ---------------------------------------------------------------------------
 // CLI Arguments
 // ---------------------------------------------------------------------------
+/**
+ * Analyse les arguments CLI de l'extracteur (options --force, --verbose, --max-depth).
+ *
+ * @param {Array<string>} argv - Arguments complets (process.argv).
+ * @returns {Object} Options : {maxDepth, force, verbose}.
+ */
 function parseArgs(argv) {
     const opts = {
         maxDepth: MAX_DEPTH_DEFAULT,
@@ -54,14 +118,33 @@ function parseArgs(argv) {
 // ---------------------------------------------------------------------------
 // File & Hash helpers
 // ---------------------------------------------------------------------------
+/**
+ * Calcule l'empreinte SHA-256 hexadécimale d'une chaîne.
+ *
+ * @param {string} text - Texte à hacher.
+ * @returns {string} Empreinte hexadécimale (64 caractères).
+ */
 function sha256(text) {
     return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
+/**
+ * Crée récursivement un répertoire.
+ *
+ * @param {string} dirPath - Chemin du répertoire à créer.
+ * @returns {void}
+ */
 function ensureDir(dirPath) {
     fs.mkdirSync(dirPath, { recursive: true });
 }
 
+/**
+ * Écrit un fichier seulement s'il a changé (conserve le cache d'invalidation).
+ *
+ * @param {string} filePath - Chemin du fichier destination.
+ * @param {string} content - Contenu à écrire.
+ * @returns {boolean} True si le fichier a été écrit, false s'il était déjà identique.
+ */
 function writeIfChanged(filePath, content) {
     ensureDir(path.dirname(filePath));
     if (fs.existsSync(filePath)) {
@@ -74,6 +157,13 @@ function writeIfChanged(filePath, content) {
     return true;
 }
 
+/**
+ * Supprime récursivement les fichiers du répertoire racine absents de expectedRelPaths.
+ *
+ * @param {string} rootDir - Racine du répertoire à nettoyer.
+ * @param {Set<string>} expectedRelPaths - Chemins relatifs des fichiers à conserver.
+ * @returns {number} Nombre de fichiers supprimés.
+ */
 function removeStaleFiles(rootDir, expectedRelPaths) {
     if (!fs.existsSync(rootDir)) return 0;
     let removed = 0;
@@ -98,8 +188,74 @@ function removeStaleFiles(rootDir, expectedRelPaths) {
     return removed;
 }
 
+/**
+ * Convertit un chemin en forme POSIX (séparateurs `/`).
+ *
+ * @param {string} p - Chemin source.
+ * @returns {string} Chemin au format POSIX.
+ */
 function toPosix(p) {
     return p.replace(/\\/g, '/');
+}
+
+/**
+ * Calcule la partie directory d'un fichier source de classe, relative à la racine `js/class/`,
+ * en conservant les sous-dossiers (ex. `parametre/commande/`).
+ *
+ * @param {string} fileRel - Chemin du fichier source de la classe (ex. `js/class/parametre/commande/DateApres.js`).
+ * @returns {string} Chemin relatif à la racine `js/class/`, au format POSIX.
+ */
+function sourceDirToClassRoot(fileRel) {
+    let rel = toPosix(fileRel || '');
+    if (rel.startsWith('js/class/')) {
+        rel = rel.slice('js/class/'.length);
+    } else if (rel.startsWith('js/')) {
+        rel = rel.slice(3);
+    }
+    const idx = rel.lastIndexOf('/');
+    return idx >= 0 ? rel.slice(0, idx + 1) : '';
+}
+
+/**
+ * Calcule le chemin relatif d'une page API de classe, en reflétant la structure
+ * des dossiers du code source (sous-dossiers inclus).
+ * Ex. `js/class/parametre/commande/DateApres.js` avec le nom de classe `DateApres`
+ * -> `api/parametre/commande/DateApres.md`.
+ *
+ * @param {string} fileRel - Chemin du fichier source de la classe.
+ * @param {string} className - Nom de la classe (nom du fichier de sortie).
+ * @returns {string} Chemin relatif de la page API (POSIX).
+ */
+function classApiRelPath(fileRel, className) {
+    return `api/${sourceDirToClassRoot(fileRel)}${className}.md`;
+}
+
+/**
+ * Calcule le chemin relatif d'un diagramme de flux d'interactions d'une classe,
+ * en reflétant la structure des dossiers du code source.
+ * Ex. `js/class/parametre/commande/Options.js` avec le nom de classe `Options`
+ * -> `diagrammes/flux/interactions/parametre/commande/Options.md`.
+ *
+ * @param {string} fileRel - Chemin du fichier source de la classe.
+ * @param {string} className - Nom de la classe (nom du fichier de sortie).
+ * @returns {string} Chemin relatif du diagramme (POSIX).
+ */
+function classInteractionRelPath(fileRel, className) {
+    return `diagrammes/flux/interactions/${sourceDirToClassRoot(fileRel)}${className}.md`;
+}
+
+/**
+ * Calcule un lien Markdown relatif vers un fichier, à partir des chemins relatifs
+ * de la racine de génération (ex. depuis `api/page/Attaquer.md` vers
+ * `api/framework/Page.md` -> `../framework/Page.md`).
+ *
+ * @param {string} fromFile - Chemin du fichier source (POSIX, relatif à la racine).
+ * @param {string} toFile - Chemin du fichier cible (POSIX, relatif à la racine).
+ * @returns {string} Lien Markdown relatif.
+ */
+function mdLinkRel(fromFile, toFile) {
+    const fromDir = path.posix.dirname(toPosix(fromFile));
+    return path.posix.relative(fromDir, toFile);
 }
 
 /**
@@ -169,6 +325,12 @@ function rewriteGuideLinksForMkdocs(content, classDocByFile) {
 // ---------------------------------------------------------------------------
 // JSDoc Parser
 // ---------------------------------------------------------------------------
+/**
+ * Parse un bloc de commentaire JSDoc brut en objet structuré.
+ *
+ * @param {string} rawCommentValue - Valeur brute du commentaire (sans son délimiteur).
+ * @returns {Object} Objet avec description, tags (@param, @returns, @throws, ...) et drapeaux (isStatic, isPrivate, ...).
+ */
 function parseJsDocBlock(rawCommentValue) {
     const lines = rawCommentValue
         .replace(/^\*/, '')
@@ -272,6 +434,12 @@ function parseJsDocBlock(rawCommentValue) {
     return parsed;
 }
 
+/**
+ * Extrait le type englobé par accolades du texte de signature typée.
+ *
+ * @param {string} str - Texte de la signature typée (ex. `{string} nom - desc`).
+ * @returns {Object} {type, remainder} — type extrait et reste du texte.
+ */
 function extractBracedType(str) {
     const trimmed = str.trim();
     if (!trimmed.startsWith('{')) {
@@ -293,12 +461,24 @@ function extractBracedType(str) {
     return { type: null, remainder: trimmed };
 }
 
+/**
+ * Parse le reste d'une balise typée (`@returns {Type} desc`).
+ *
+ * @param {string} rest - Texte après le type.
+ * @returns {Object} {type, description}.
+ */
 function parseTypedRest(rest) {
     const { type, remainder } = extractBracedType(rest);
     const cleanedDesc = remainder.replace(/^-\s*/, '').trim();
     return { type: type || '', description: cleanedDesc };
 }
 
+/**
+ * Parse une balise `@param`/`@property` (avec ou sans type englobé).
+ *
+ * @param {string} rest - Texte de la balise.
+ * @returns {Object} {type, name, optional, defaultValue, description}.
+ */
 function parseParamOrProp(rest) {
     const { type, remainder } = extractBracedType(rest);
     let name = '';
@@ -335,6 +515,15 @@ function parseParamOrProp(rest) {
     };
 }
 
+/**
+ * Recherche le JSDoc le plus proche d'un nœud AST dans la liste de commentaires.
+ *
+ * @param {number} nodeStart - Position de début du nœud AST.
+ * @param {Array<Object>} comments - Commentaires attachés au source.
+ * @param {string} source - Code source (pour tester les espaces entre commentaire et nœud).
+ * @param {boolean} [allowEnclosingCallBefore=false] - Autorise un appel enveloppant entre le commentaire et le nœud.
+ * @returns {Object|null} JSDoc parsé, ou null si aucun commentaire direct.
+ */
 function findPrecedingJsDoc(nodeStart, comments, source, allowEnclosingCallBefore = false) {
     if (!comments || comments.length === 0) return null;
     let best = null;
@@ -358,6 +547,14 @@ function findPrecedingJsDoc(nodeStart, comments, source, allowEnclosingCallBefor
 // ---------------------------------------------------------------------------
 // AST Expression / Statement Helpers
 // ---------------------------------------------------------------------------
+/**
+ * Formate un nœud AST en une chaîne tronquée à maxLen.
+ *
+ * @param {Object} node - Nœud AST.
+ * @param {string} source - Code source (pour extraire la sous-chaîne).
+ * @param {number} [maxLen=120] - Longueur maximale de la chaîne.
+ * @returns {string} Code source tronqué et normalisé.
+ */
 function snippet(node, source, maxLen = 120) {
     if (!node) return '';
     let s = source.slice(node.start, node.end).replace(/\s+/g, ' ').trim();
@@ -367,6 +564,13 @@ function snippet(node, source, maxLen = 120) {
     return s;
 }
 
+/**
+ * Extrait le nom d'une propriété d'un nœud AST (identifiant ou littéral).
+ *
+ * @param {Object} keyNode - Nœud clé (Identifier, Literal ou PrivateIdentifier).
+ * @param {boolean} [computed=false] - Indique si la clé est calculée.
+ * @returns {string} Nom de la propriété (vide si non déterminable).
+ */
 function getPropName(keyNode, computed = false) {
     if (!keyNode) return '';
     if (!computed) {
@@ -377,6 +581,13 @@ function getPropName(keyNode, computed = false) {
     return '';
 }
 
+/**
+ * Formate un paramètre de fonction AST (identifiant, valeur par défaut ou littéral).
+ *
+ * @param {Object} p - Nœud paramètre.
+ * @param {string} source - Code source (pour extraire les sous-chaînes).
+ * @returns {string} Représentation du paramètre.
+ */
 function formatParamNode(p, source) {
     if (!p) return '';
     if (p.type === 'Identifier') return p.name;
@@ -389,6 +600,13 @@ function formatParamNode(p, source) {
     return snippet(p, source, 40);
 }
 
+/**
+ * Extrait les informations de la cible d'un appel (receiver, méthode, raw).
+ *
+ * @param {Object} calleeNode - Nœud callee (Identifier ou MemberExpression).
+ * @param {string} source - Code source (pour extraire le code source).
+ * @returns {Object} {raw, receiver, method} — cible d'appel sous forme textuelle.
+ */
 function getCalleeInfo(calleeNode, source) {
     if (!calleeNode) return { raw: '', receiver: null, method: null };
     if (calleeNode.type === 'Identifier') {
@@ -424,6 +642,14 @@ function getCalleeInfo(calleeNode, source) {
     return { raw: snippet(calleeNode, source, 60), receiver: null, method: null };
 }
 
+/**
+ * Extrait les bindings de types locaux à partir du JSDoc des paramètres.
+ *
+ * @param {Object} fnNode - Nœud fonction AST.
+ * @param {Object|null} jsdoc - JSDoc parsé de la fonction (ou null).
+ * @param {string} source - Code source (pour typage des nœuds init).
+ * @returns {Object} Mapping nom de paramètre -> type.
+ */
 function extractLocalTypeBindings(fnNode, jsdoc, source) {
     const bindings = {};
     if (jsdoc && jsdoc.params) {
@@ -437,6 +663,14 @@ function extractLocalTypeBindings(fnNode, jsdoc, source) {
     return bindings;
 }
 
+/**
+ * Extrait les relations déclaratives d'une propriété statique (FONCTIONNALITES, PARAMETRES_OBJET, ATTRIBUTS_OBJET, classeObjetsForumContenus, LOCATION_HISTORY).
+ *
+ * @param {string} propName - Nom de la propriété statique.
+ * @param {Object} valueNode - Nœud de la valeur (ArrayExpression, Identifier, ...).
+ * @param {string} source - Code source (pour extraire le code source des valeurs).
+ * @returns {Object|null} Données de relations ou null si non applicable.
+ */
 function extractStaticRelations(propName, valueNode, source) {
     if (!valueNode) return null;
     if (propName === 'FONCTIONNALITES' && valueNode.type === 'ArrayExpression') {
@@ -500,9 +734,50 @@ function extractStaticRelations(propName, valueNode, source) {
 // ---------------------------------------------------------------------------
 // Control Flow & Call IR Extractor (for Flowcharts & UI Interactions)
 // ---------------------------------------------------------------------------
+/**
+ * Receivers/interneurs ignorés pour les diagrammes de flux (appels sans sens).
+ *
+ * @type {Set<string>}
+ */
 const IGNORED_CALL_PREFIXES = new Set(['console', 'Math', 'JSON', 'Object', 'Array', 'Number', 'String', 'Boolean', 'Date', 'RegExp', 'Promise', 'Set', 'Map', 'WeakMap', 'WeakSet', 'Error', 'Reflect', 'parseInt', 'parseFloat', 'isNaN', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'encodeURIComponent', 'decodeURIComponent', 'moment', 'numeral', 'Highcharts']);
+/**
+ * Méthodes ignorées dans les diagrammes de flux (opérations de collection/statistiques).
+ *
+ * @type {Set<string>}
+ */
 const IGNORED_METHODS = new Set(['push', 'pop', 'shift', 'unshift', 'slice', 'splice', 'map', 'filter', 'reduce', 'forEach', 'some', 'every', 'find', 'findIndex', 'includes', 'indexOf', 'join', 'split', 'trim', 'replace', 'match', 'test', 'toLowerCase', 'toUpperCase', 'startsWith', 'endsWith', 'substring', 'toString', 'valueOf', 'has', 'get', 'set', 'add', 'delete', 'keys', 'values', 'entries', 'from', 'isArray', 'assign', 'stringify', 'parse', 'resolve', 'reject', 'log', 'warn', 'error', 'info', 'debug', 'format', 'isValid', 'isMoment', 'isAfter', 'isBefore', 'diff', 'unix', 'clone']);
 
+/**
+ * Types d'événements considérés comme des interactions utilisateur lors de la
+ * détection d'écouteurs UI (`.on(type, ...)`, `addEventListener(type, ...)`).
+ * L'ancre de début de chaîne permet de gérer les événements multiples
+ * (`"input spin"`, `"mouseout focusout"`) et les espaces de noms jQuery
+ * (`"resize.o_doc"`), ainsi que les événements préfixés des widgets jQuery UI
+ * (`spin`/`spinchange`/`spinstop` pour le spinner, `slide`/`slidechange` pour le slider).
+ * Les événements internes (`message`, `DOMContentLoaded`, `success`/`error`,
+ * `beforeunload`, etc.) ne figurent volontairement pas dans cette liste.
+ *
+ * @type {RegExp}
+ */
+const USER_EVENT_PATTERN = /^(click|dblclick|contextmenu|change|submit|input|reset|select|keydown|keypress|keyup|mousedown|mouseup|mousemove|mouseover|mouseout|mouseenter|mouseleave|focus|blur|focusin|focusout|scroll|resize|wheel|touchstart|touchmove|touchend|pointerdown|pointermove|pointerup|dragstart|dragover|drop|spin|slide)/i;
+
+/**
+ * Raccourcis jQuery d'attache d'un écouteur utilisateur (`.change(fn)`,
+ * `.keyup(fn)`, `.scroll(fn)`, etc.). Seuls les noms correspondant à de vraies
+ * interactions utilisateur y figurent ; appelés sans argument (déclenchement
+ * programmatique, ex. `$j("#message").focus()`), ils ne sont pas détectés.
+ * Le pseudo-événement `.hover(entré, sorti)` (style purement cosmétique) en est exclu.
+ *
+ * @type {Set<string>}
+ */
+const JQUERY_EVENT_SHORTCUTS = new Set(['blur', 'change', 'contextmenu', 'dblclick', 'focus', 'focusin', 'focusout', 'keydown', 'keypress', 'keyup', 'mousedown', 'mouseenter', 'mouseleave', 'mousemove', 'mouseout', 'mouseover', 'mouseup', 'resize', 'scroll', 'select', 'submit']);
+
+/**
+ * Détermine si un appel est intéressant pour les diagrammes de flux.
+ *
+ * @param {Object} calleeInfo - Infos de la cible d'appel ({raw, receiver, method}).
+ * @returns {boolean} True si l'appel doit figurer dans le diagramme.
+ */
 function isInterestingCall(calleeInfo) {
     if (!calleeInfo || !calleeInfo.raw) return false;
     if (calleeInfo.receiver && IGNORED_CALL_PREFIXES.has(calleeInfo.receiver)) return false;
@@ -519,7 +794,29 @@ function isInterestingCall(calleeInfo) {
     return true;
 }
 
-function detectUiListenerCall(callNode, source, comments, enclosingClass, enclosingMethod) {
+/**
+ * Détecte un enregistrement d'écouteur UI déclenché par une interaction utilisateur :
+ * `$j(...).onActionSecurisee(...)`, `$j(...).on(type, ...)`, `.click(fn)`, les raccourcis
+ * jQuery (`.change(fn)`, `.keyup(fn)`, etc.) et `addEventListener(type, ...)`, pour tout
+ * type d'événement utilisateur (`USER_EVENT_PATTERN` / `JQUERY_EVENT_SHORTCUTS`).
+ * Ne sont pas détectés : les initialisations de widgets (`.slider({...})`,
+ * `.spinner({...})`, etc.), les événements internes (`message`, `success`, etc.),
+ * le pseudo-événement `.hover(...)` et les déclenchements programmatiques sans handler.
+ * Le libellé du nœud de flux provient du tag `@sequence` du JSDoc placé immédiatement
+ * au-dessus de l'appel, sinon du repli technique `eventType sélecteur`.
+ * Les écouteurs enregistrés à l'intérieur du handler d'un autre écouteur (ex. le
+ * suivi `mousemove`/`mouseup` d'un glissement initié par `mousedown`) sont propagés
+ * vers `outListeners` afin de rester visibles dans les diagrammes.
+ *
+ * @param {Object} callNode - Nœud CallExpression.
+ * @param {string} source - Code source (pour extraire les sélecteurs et commentaires).
+ * @param {Array<Object>} comments - Commentaires attachés au source.
+ * @param {string|null} enclosingClass - Classe englobante (ou null).
+ * @param {string|null} enclosingMethod - Méthode englobante (ou null).
+ * @param {Array<Object>} [outListeners] - Tableau de sortie pour les écouteurs imbriqués (facultatif).
+ * @returns {Object|null} Informations de l'écouteur (label, eventType, isSecured, ...) ou null.
+ */
+function detectUiListenerCall(callNode, source, comments, enclosingClass, enclosingMethod, outListeners) {
     const callee = callNode.callee;
     if (!callee || callee.type !== 'MemberExpression') return null;
     const methodName = getPropName(callee.property, callee.computed);
@@ -529,10 +826,11 @@ function detectUiListenerCall(callNode, source, comments, enclosingClass, enclos
     let isSecured = false;
     let handlerNode = null;
     let selector = snippet(callee.object, source, 70);
-    // Unwrap .off(...).on(...) or .off().click(...)
+    // Unwrap .off(...).on(...) / .on(...).on(...) / .off().click(...) : le sélecteur
+    // retombe sur le receveur initial de la chaîne d'enregistrement
     if (callee.object.type === 'CallExpression' && callee.object.callee.type === 'MemberExpression') {
         const innerM = getPropName(callee.object.callee.property, callee.object.callee.computed);
-        if (innerM === 'off') {
+        if (innerM === 'off' || innerM === 'on') {
             selector = snippet(callee.object.callee.object, source, 70);
         }
     }
@@ -543,7 +841,7 @@ function detectUiListenerCall(callNode, source, comments, enclosingClass, enclos
         handlerNode = args[2];
     } else if (methodName === 'on' && args.length >= 2) {
         const ev = args[0].type === 'Literal' ? String(args[0].value) : snippet(args[0], source, 25);
-        if (/^(click|change|submit|input|keyup|keydown)/i.test(ev)) {
+        if (USER_EVENT_PATTERN.test(ev)) {
             eventType = ev;
             handlerNode = args[args.length - 1];
             if (args.length >= 3 && args[1].type === 'Literal') {
@@ -555,10 +853,13 @@ function detectUiListenerCall(callNode, source, comments, enclosingClass, enclos
         handlerNode = args[args.length - 1];
     } else if (methodName === 'addEventListener' && args.length >= 2) {
         const ev = args[0].type === 'Literal' ? String(args[0].value) : snippet(args[0], source, 25);
-        if (/^(click|change|submit)/i.test(ev)) {
+        if (USER_EVENT_PATTERN.test(ev)) {
             eventType = ev;
             handlerNode = args[1];
         }
+    } else if (JQUERY_EVENT_SHORTCUTS.has(methodName) && args.length >= 1) {
+        eventType = methodName;
+        handlerNode = args[args.length - 1];
     }
 
     if (!eventType || !handlerNode) return null;
@@ -591,7 +892,8 @@ function detectUiListenerCall(callNode, source, comments, enclosingClass, enclos
         const bodyStmts = handlerNode.body.type === 'BlockStatement'
             ? handlerNode.body.body
             : [{ type: 'ReturnStatement', argument: handlerNode.body, start: handlerNode.body.start, end: handlerNode.body.end, loc: handlerNode.body.loc }];
-        bodyIr = extractStatementsIr(bodyStmts, source, comments, localBindings, enclosingClass, enclosingMethod, []);
+        // Propage les écouteurs imbriqués (ex. mousemove/mouseup attachés dans un handler mousedown)
+        bodyIr = extractStatementsIr(bodyStmts, source, comments, localBindings, enclosingClass, enclosingMethod, outListeners || []);
     }
 
     return {
@@ -608,6 +910,20 @@ function detectUiListenerCall(callNode, source, comments, enclosingClass, enclos
     };
 }
 
+/**
+ * Collecte récursivement les appels d'une expression, en respectant l'ordre d'exécution.
+ *
+ * @param {Object} expr - Nœud d'expression.
+ * @param {string} source - Code source (pour extraire les sous-chaînes).
+ * @param {boolean} isAwaited - Indique si l'expression est dans un await.
+ * @param {Array<Object>} outCalls - Tableau de sortie pour les appels intéressants.
+ * @param {Array<Object>} outListeners - Tableau de sortie pour les écouteurs UI.
+ * @param {Array<Object>} comments - Commentaires attachés au source.
+ * @param {Object} localBindings - Mapping des bindings locaux.
+ * @param {string|null} enclosingClass - Classe englobante (ou null).
+ * @param {string|null} enclosingMethod - Méthode englobante (ou null).
+ * @returns {void}
+ */
 function collectCallsInExpr(expr, source, isAwaited, outCalls, outListeners, comments, localBindings, enclosingClass, enclosingMethod) {
     if (!expr || typeof expr !== 'object') return;
 
@@ -635,7 +951,7 @@ function collectCallsInExpr(expr, source, isAwaited, outCalls, outListeners, com
     }
 
     if (expr.type === 'CallExpression') {
-        const listener = detectUiListenerCall(expr, source, comments, enclosingClass, enclosingMethod);
+        const listener = detectUiListenerCall(expr, source, comments, enclosingClass, enclosingMethod, outListeners);
         if (listener) {
             outListeners.push(listener);
             // Do not double-expand callback body inside the parent registration method; record registration only
@@ -698,6 +1014,13 @@ function collectCallsInExpr(expr, source, isAwaited, outCalls, outListeners, com
     }
 }
 
+/**
+ * Aplatit une liste d'IR (nœuds de flux) dans la liste d'appels de sortie.
+ *
+ * @param {Array<Object>} irList - Liste d'IR.
+ * @param {Array<Object>} outCalls - Tableau de sortie pour les appels.
+ * @returns {void}
+ */
 function flattenCallsFromIr(irList, outCalls) {
     for (const node of irList) {
         if (node.kind === 'call' || node.kind === 'new') {
@@ -717,6 +1040,21 @@ function flattenCallsFromIr(irList, outCalls) {
     }
 }
 
+/**
+ * Convertit des statements AST en IR (nœuds de flux) de façon récursive.
+ * Les fonctions imbriquées (déclarées en statements internes) ne produisent pas
+ * d'IR, mais leur corps est parcouru pour collecter les écouteurs utilisateur
+ * dans `outListeners`.
+ *
+ * @param {Array<Object>} stmts - Statements AST.
+ * @param {string} source - Code source (pour extraire les sous-chaînes).
+ * @param {Array<Object>} comments - Commentaires attachés au source.
+ * @param {Object} localBindings - Mapping des bindings locaux.
+ * @param {string|null} enclosingClass - Classe englobante (ou null).
+ * @param {string|null} enclosingMethod - Méthode englobante (ou null).
+ * @param {Array<Object>} outListeners - Tableau de sortie pour les écouteurs UI.
+ * @returns {Array<Object>} Liste d'IR.
+ */
 function extractStatementsIr(stmts, source, comments, localBindings, enclosingClass, enclosingMethod, outListeners) {
     const ir = [];
     if (!Array.isArray(stmts)) return ir;
@@ -833,6 +1171,11 @@ function extractStatementsIr(stmts, source, comments, localBindings, enclosingCl
             });
         } else if (stmt.type === 'BlockStatement') {
             ir.push(...extractStatementsIr(stmt.body, source, comments, localBindings, enclosingClass, enclosingMethod, outListeners));
+        } else if (stmt.type === 'FunctionDeclaration' && stmt.id) {
+            // Fonctions imbriquées (ex. helpers déclarés dans une fonction) : on ne les
+            // représente pas dans l'IR de flux, mais on descend dans leur corps pour
+            // collecter les écouteurs utilisateur qu'elles enregistrent
+            extractStatementsIr(stmt.body.body, source, comments, localBindings, enclosingClass, stmt.id.name, outListeners);
         }
     }
     return ir;
@@ -841,6 +1184,12 @@ function extractStatementsIr(stmts, source, comments, localBindings, enclosingCl
 // ---------------------------------------------------------------------------
 // File AST Analyzer
 // ---------------------------------------------------------------------------
+/**
+ * Détermine la catégorie d'un fichier source selon son chemin.
+ *
+ * @param {string} relPath - Chemin relatif du fichier.
+ * @returns {string} Catégorie (framework, page, fonctionnalite, objet, parametre, attribut, boite, autre ou globales).
+ */
 function getCategoryFromPath(relPath) {
     const p = toPosix(relPath);
     if (p.startsWith('js/class/framework/')) return 'framework';
@@ -854,6 +1203,13 @@ function getCategoryFromPath(relPath) {
     return 'globales';
 }
 
+/**
+ * Analyse un fichier source : classes, fonctions, constantes, écouteurs et IR principal.
+ *
+ * @param {string} relPath - Chemin relatif du fichier.
+ * @param {string} source - Contenu du fichier source.
+ * @returns {Object} Résultat d'analyse du fichier.
+ */
 function analyzeFile(relPath, source) {
     const comments = [];
     let ast;
@@ -1170,6 +1526,12 @@ function analyzeFile(relPath, source) {
 // ---------------------------------------------------------------------------
 // Incremental Cache Manager
 // ---------------------------------------------------------------------------
+/**
+ * Charge les fichiers JS sources (bundle_sources.json + socle) avec cache AST incrémentale.
+ *
+ * @param {Object} opts - Options (force pour forcer la re-analyse).
+ * @returns {Object} {parsedFiles, docGuides, stats}.
+ */
 function loadSourceFiles(opts) {
     const bundleCfg = JSON.parse(fs.readFileSync(path.join(BASE_DIR, 'bundle_sources.json'), 'utf8'));
     const jsList = [];
@@ -1252,6 +1614,12 @@ function loadSourceFiles(opts) {
 // ---------------------------------------------------------------------------
 // Markdown Formatting helpers
 // ---------------------------------------------------------------------------
+/**
+ * Échappe une cellule de tableau Markdown (pipe, retours à la ligne).
+ *
+ * @param {string} text - Texte brut.
+ * @returns {string} Cellule Markdown sûre.
+ */
 function mdEscapeCell(text) {
     if (!text) return '—';
     return String(text)
@@ -1260,11 +1628,23 @@ function mdEscapeCell(text) {
         .trim() || '—';
 }
 
+/**
+ * Formate un type pour l'affichage entre backticks, en échappant ` et |.
+ *
+ * @param {string} typeStr - Type brut (ex. `{string}`).
+ * @returns {string} Type formaté pour Markdown.
+ */
 function mdTypeCode(typeStr) {
     if (!typeStr) return '—';
     return `\`${String(typeStr).replace(/`/g, '\\`').replace(/\|/g, '\\|')}\``;
 }
 
+/**
+ * Convertit un nom en identifiant Mermaid sûr (remplace les caractères non alphanumériques).
+ *
+ * @param {string} str - Nom brut.
+ * @returns {string} Identifiant Mermaid sûr.
+ */
 function sanitizeMermaidId(str) {
     let id = String(str || 'node').replace(/[^A-Za-z0-9_]/g, '_');
     if (/^[0-9]/.test(id)) id = 'N_' + id;
@@ -1274,6 +1654,13 @@ function sanitizeMermaidId(str) {
     return id || 'N_node';
 }
 
+/**
+ * Nettoie et tronque une étiquette pour les diagrammes Mermaid.
+ *
+ * @param {string} str - Étiquette brute.
+ * @param {number} [maxLen=70] - Longueur maximale de l'étiquette.
+ * @returns {string} Étiquette sûre pour Mermaid.
+ */
 function sanitizeMermaidLabel(str, maxLen = 70) {
     let s = String(str || '')
         .replace(/\r?\n/g, ' ')
@@ -1293,6 +1680,13 @@ function sanitizeMermaidLabel(str, maxLen = 70) {
     return s || '...';
 }
 
+/**
+ * Formate la signature d'une méthode (static/async/kind + paramètres).
+ *
+ * @param {Object} m - Informations de la méthode.
+ * @param {string|null} [className=null] - Nom de la classe (pour le constructeur).
+ * @returns {string} Signature formatée.
+ */
 function formatMethodSignature(m, className = null) {
     const parts = [];
     if (m.static) parts.push('static');
@@ -1304,6 +1698,13 @@ function formatMethodSignature(m, className = null) {
     return `${prefix}${fnName}(${(m.params || []).join(', ')})`;
 }
 
+/**
+ * Génère la section Markdown d'une méthode (titre, badges, description, paramètres, retour).
+ *
+ * @param {Object} m - Informations de la méthode.
+ * @param {string} [headingLevel='###'] - Niveau de titre Markdown.
+ * @returns {string} Markdown de la méthode.
+ */
 function renderMethodMd(m, headingLevel = '###') {
     const lines = [];
     const badges = [];
@@ -1355,25 +1756,35 @@ function renderMethodMd(m, headingLevel = '###') {
     return lines.join('\n');
 }
 
+/**
+ * Génère la page API d'une classe (en-têtes, propriétés, constructeur, méthodes).
+ *
+ * @param {Object} cls - Informations de la classe.
+ * @param {Map} classRegistry - Registre des classes (pour les liens).
+ * @param {Map} subClassesMap - Registre des sous-classes par classe parente.
+ * @returns {string} Markdown de la page de classe.
+ */
 function renderClassPage(cls, classRegistry, subClassesMap) {
     const lines = [];
+    // Chemin de la page API courante, utilisé pour calculer les liens relatifs
+    const currentRel = classApiRelPath(cls.file, cls.name);
+    // Lien Markdown vers la page API d'une classe (par son nom), relatif à la page courante
+    const classLink = (name) => {
+        const c = classRegistry.get(name);
+        if (!c) return `\`${name}\``;
+        return `[${c.name}](${mdLinkRel(currentRel, classApiRelPath(c.file, c.name))})`;
+    };
     lines.push(`# ${cls.name}`);
     lines.push('');
     lines.push(`**Fichier source :** \`${cls.file}\` (ligne ${cls.line})  `);
     lines.push(`**Catégorie :** \`${cls.category}\`  `);
     if (cls.superClass) {
-        const parentCls = classRegistry.get(cls.superClass);
-        const parentLink = parentCls
-            ? `[${cls.superClass}](../${parentCls.category}/${parentCls.name}.md)`
-            : `\`${cls.superClass}\``;
+        const parentLink = classLink(cls.superClass);
         lines.push(`**Hérite de :** ${parentLink}  `);
     }
     const children = subClassesMap.get(cls.name) || [];
     if (children.length > 0) {
-        const links = children.slice().sort().map(childName => {
-            const c = classRegistry.get(childName);
-            return c ? `[${childName}](../${c.category}/${c.name}.md)` : `\`${childName}\``;
-        });
+        const links = children.slice().sort().map(childName => classLink(childName));
         lines.push(`**Sous-classes :** ${links.join(', ')}  `);
     }
     lines.push('');
@@ -1396,16 +1807,14 @@ function renderClassPage(cls, classRegistry, subClassesMap) {
             }
         }
         if (cls.relations.classeContenue) {
-            const c = classRegistry.get(cls.relations.classeContenue);
-            const link = c ? `[${c.name}](../${c.category}/${c.name}.md)` : `\`${cls.relations.classeContenue}\``;
+            const link = classLink(cls.relations.classeContenue);
             lines.push(`- **Sous-objets contenus (\`classeObjetsForumContenus\`) :** ${link}`);
         }
         if (cls.relations.fonctionnalites) {
             lines.push('- **Fonctionnalités (`FONCTIONNALITES`) :**');
             for (const item of cls.relations.fonctionnalites) {
                 if (item.kind === 'class') {
-                    const c = classRegistry.get(item.name);
-                    const link = c ? `[${c.name}](../${c.category}/${c.name}.md)` : `\`${item.name}\``;
+                    const link = classLink(item.name);
                     lines.push(`  - Classe : ${link}`);
                 } else {
                     lines.push(`  - Méthode locale : \`${item.name}()\``);
@@ -1415,18 +1824,12 @@ function renderClassPage(cls, classRegistry, subClassesMap) {
         if (cls.relations.parametresObjet) {
             lines.push('- **Paramètres (`PARAMETRES_OBJET`) :**');
             cls.relations.parametresObjet.forEach((verList, idx) => {
-                const links = verList.map(pName => {
-                    const c = classRegistry.get(pName);
-                    return c ? `[${c.name}](../${c.category}/${c.name}.md)` : `\`${pName}\``;
-                });
+                const links = verList.map(pName => classLink(pName));
                 lines.push(`  - Version ${idx} : ${links.join(', ')}`);
             });
         }
         if (cls.relations.attributsObjet && cls.relations.attributsObjet.length > 0) {
-            const links = cls.relations.attributsObjet.map(aName => {
-                const c = classRegistry.get(aName);
-                return c ? `[${c.name}](../${c.category}/${c.name}.md)` : `\`${aName}\``;
-            });
+            const links = cls.relations.attributsObjet.map(aName => classLink(aName));
             lines.push(`- **Attributs (\`ATTRIBUTS_OBJET\`) :** ${links.join(', ')}`);
         }
         lines.push('');
@@ -1434,8 +1837,10 @@ function renderClassPage(cls, classRegistry, subClassesMap) {
 
     // Link to dynamic flowchart and class diagram if Page
     if (cls.superClass === 'Page') {
-        lines.push(`> **Diagramme de classes :** [Classes de la page ${cls.name}](../../diagrammes/classes/pages/${cls.name}.md)  `);
-        lines.push(`> **Flux d'exécution :** [Diagramme de chargement de la page ${cls.name}](../../diagrammes/flux/pages/${cls.name}.md)`);
+        const classDiagramRel = mdLinkRel(currentRel, `diagrammes/classes/pages/${cls.name}.md`);
+        const flowPageRel = mdLinkRel(currentRel, `diagrammes/flux/pages/${cls.name}.md`);
+        lines.push(`> **Diagramme de classes :** [Classes de la page ${cls.name}](${classDiagramRel})  `);
+        lines.push(`> **Flux d'exécution :** [Diagramme de chargement de la page ${cls.name}](${flowPageRel})`);
         lines.push('');
     }
 
@@ -1494,6 +1899,12 @@ function renderClassPage(cls, classRegistry, subClassesMap) {
     return lines.join('\n');
 }
 
+/**
+ * Génère la page API d'un fichier global (typedefs, constantes, fonctions).
+ *
+ * @param {Object} fileRec - Analyse du fichier.
+ * @returns {string} Markdown de la page.
+ */
 function renderGlobalFilePage(fileRec) {
     const lines = [];
     const baseName = path.basename(fileRec.file, '.js');
@@ -1553,6 +1964,12 @@ function renderGlobalFilePage(fileRec) {
 // ---------------------------------------------------------------------------
 // Class Diagram Generators (Mermaid classDiagram)
 // ---------------------------------------------------------------------------
+/**
+ * Normalise un type pour Mermaid (supprime accolades, backticks, etc.).
+ *
+ * @param {string} typeStr - Type brut.
+ * @returns {string} Type simplifié pour Mermaid.
+ */
 function sanitizeMermaidType(typeStr) {
     if (!typeStr) return 'any';
     let s = String(typeStr);
@@ -1573,6 +1990,13 @@ function sanitizeMermaidType(typeStr) {
     return s || 'any';
 }
 
+/**
+ * Formate un nœud de classe Mermaid (nom, propriétés statiques, méthodes publiques).
+ *
+ * @param {Object} cls - Informations de la classe.
+ * @param {boolean} [includeMembers=true] - Inclure les membres de la classe.
+ * @returns {string} Lignes du nœud de classe.
+ */
 function formatClassNodeForDiagram(cls, includeMembers = true) {
     const lines = [];
     const safeName = sanitizeMermaidId(cls.name);
@@ -1594,6 +2018,14 @@ function formatClassNodeForDiagram(cls, includeMembers = true) {
     return lines.join('\n');
 }
 
+/**
+ * Choisit l'orientation d'un diagramme de classes selon le nombre de nœuds et arêtes.
+ *
+ * @param {Set} nodes - Nœuds du diagramme.
+ * @param {Array<Object>} edges - Arêtes du diagramme.
+ * @param {boolean} hasDetailedNodes - Indique si les nœuds sont détaillés.
+ * @returns {'LR'|'TD'} Orientation choisie.
+ */
 function chooseClassDiagramDirection(nodes, edges, hasDetailedNodes) {
     const outDegree = new Map();
     const inDegree = new Map();
@@ -1619,6 +2051,15 @@ function chooseClassDiagramDirection(nodes, edges, hasDetailedNodes) {
     return 'TD';
 }
 
+/**
+ * Génère le bloc Mermaid d'un diagramme de classes (classDiagram + direction).
+ *
+ * @param {string} heading - Titre du diagramme.
+ * @param {Array<string>} nodeLines - Lignes de nœuds de classe.
+ * @param {Array<Object>} edges - Arêtes du diagramme.
+ * @param {boolean} hasDetailedNodes - Indique si les nœuds sont détaillés.
+ * @returns {string} Bloc Markdown Mermaid.
+ */
 function buildClassDiagramMd(heading, nodeLines, edges, hasDetailedNodes) {
     const nodes = new Set();
     for (const nl of nodeLines) {
@@ -1644,6 +2085,13 @@ function buildClassDiagramMd(heading, nodeLines, edges, hasDetailedNodes) {
     return lines.join('\n');
 }
 
+/**
+ * Génère les diagrammes de classes (framework, par page, boîtes/autres, par objet).
+ *
+ * @param {Array<Object>} allClasses - Toutes les classes analysées.
+ * @param {Map} classRegistry - Registre des classes (pour les liens).
+ * @returns {Array<Object>} Liste de diagrammes ({relPath, title, content}).
+ */
 function generateClassDiagrams(allClasses, classRegistry) {
     const diagrams = [];
 
@@ -1809,6 +2257,15 @@ function generateClassDiagrams(allClasses, classRegistry) {
 // ---------------------------------------------------------------------------
 // Dynamic Flowchart Generator (Mermaid flowchart TD with subgraph entry/exit)
 // ---------------------------------------------------------------------------
+/**
+ * Génère les diagrammes de flux dynamiques (chargement global, ActionSecurisee, pages, interactions).
+ *
+ * @param {Array<Object>} allClasses - Toutes les classes analysées.
+ * @param {Array<Object>} allFunctions - Toutes les fonctions globales.
+ * @param {Object} globalInstances - Instances globales (receiver -> classe).
+ * @param {number} maxDepth - Profondeur maximale d'expansion des appels.
+ * @returns {Array<Object>} Liste de diagrammes de flux.
+ */
 function buildFlowchartGenerator(allClasses, allFunctions, globalInstances, maxDepth) {
     const classMap = new Map();
     for (const c of allClasses) classMap.set(c.name, c);
@@ -2192,7 +2649,7 @@ function buildFlowchartGenerator(allClasses, allFunctions, globalInstances, maxD
         });
     }
 
-    // 3. UI Interactions (clicks & onActionSecurisee) grouped by class / file
+    // 3. UI Interactions utilisateur (onActionSecurisee, .on(...), raccourcis jQuery, addEventListener) grouped by class / file
     const listenersByGroup = new Map();
     for (const f of parsedFilesRef) {
         if (!f.listeners || f.listeners.length === 0) continue;
@@ -2248,8 +2705,10 @@ function buildFlowchartGenerator(allClasses, allFunctions, globalInstances, maxD
             lines.push('');
         });
 
+        // Le chemin du diagramme reflète la structure des dossiers du fichier source
+        const relPath = info.file ? classInteractionRelPath(info.file, groupName) : `diagrammes/flux/interactions/${groupName}.md`;
         flowPages.push({
-            relPath: `diagrammes/flux/interactions/${groupName}.md`,
+            relPath,
             title: groupName,
             content: lines.join('\n')
         });
@@ -2259,11 +2718,82 @@ function buildFlowchartGenerator(allClasses, allFunctions, globalInstances, maxD
 }
 
 // Keep reference accessible inside buildFlowchartGenerator
+/**
+ * Références des fichiers analysés (remplie par `loadSourceFiles`).
+ *
+ * @type {Array<Object>}
+ */
 let parsedFilesRef = [];
 
 // ---------------------------------------------------------------------------
 // MkDocs YAML & Index Generation
 // ---------------------------------------------------------------------------
+/**
+ * Insère dans `lines` une arborescence YAML MkDocs à partir d'une liste d'entrées
+ * `{ title, relPath }`, en créant les sous-dossiers imbriqués relativement à `basePrefix`.
+ *
+ * @param {Array<string>} lines - Lignes YAML accumulées.
+ * @param {Array<Object>} items - Entrées `{ title, relPath }`.
+ * @param {string} basePrefix - Préfixe de chemin à retirer (terminé par `/`).
+ * @param {string} baseIndent - Indentation YAML initiale.
+ * @param {Object|null} [topLabels=null] - Libellés d'affichage optionnels pour le premier niveau de dossier.
+ * @param {Array<string>|null} [topOrder=null] - Ordre prioritaire optionnel pour le premier niveau de dossier.
+ * @returns {void}
+ */
+function appendNavTreeLines(lines, items, basePrefix, baseIndent, topLabels = null, topOrder = null) {
+    const createNode = () => ({ folders: new Map(), leaves: [] });
+    const root = createNode();
+
+    for (const it of items) {
+        const rel = it.relPath.startsWith(basePrefix) ? it.relPath.slice(basePrefix.length) : it.relPath;
+        const parts = rel.split('/').filter(Boolean);
+        if (parts.length <= 1) {
+            root.leaves.push(it);
+            continue;
+        }
+        let cursor = root;
+        for (let i = 0; i < parts.length - 1; i++) {
+            const seg = parts[i];
+            if (!cursor.folders.has(seg)) {
+                cursor.folders.set(seg, createNode());
+            }
+            cursor = cursor.folders.get(seg);
+        }
+        cursor.leaves.push(it);
+    }
+
+    function renderNode(node, indent, depth) {
+        const folderKeys = Array.from(node.folders.keys()).sort((a, b) => {
+            if (depth === 0 && topOrder) {
+                const ia = topOrder.indexOf(a);
+                const ib = topOrder.indexOf(b);
+                if (ia !== -1 && ib !== -1) return ia - ib;
+                if (ia !== -1) return -1;
+                if (ib !== -1) return 1;
+            }
+            return a.localeCompare(b);
+        });
+        for (const key of folderKeys) {
+            const label = (depth === 0 && topLabels && topLabels[key]) ? topLabels[key] : key;
+            lines.push(`${indent}- "${label.replace(/"/g, '\\"')}":`);
+            renderNode(node.folders.get(key), indent + '    ', depth + 1);
+        }
+        const sortedLeaves = node.leaves.slice().sort((a, b) => a.title.localeCompare(b.title));
+        for (const leaf of sortedLeaves) {
+            lines.push(`${indent}- "${leaf.title.replace(/"/g, '\\"')}": ${leaf.relPath}`);
+        }
+    }
+
+    renderNode(root, baseIndent, 0);
+}
+
+/**
+ * Génère le fichier mkdocs.yml (navigation API, guides, diagrammes).
+ *
+ * @param {Object} navData - Données de navigation (api, classDiagrams, flowDiagrams).
+ * @param {Array<Object>} guides - Guides manuels ({title, relPath}).
+ * @returns {string} Contenu YAML du mkdocs.yml.
+ */
 function buildMkdocsConfig(navData, guides) {
     const lines = [
         'site_name: Outiiil — Documentation',
@@ -2338,9 +2868,7 @@ function buildMkdocsConfig(navData, guides) {
         const items = navData.api[catKey] || [];
         if (items.length === 0) continue;
         lines.push(`      - "${catLabels[catKey]}":`);
-        for (const it of items) {
-            lines.push(`          - "${it.title.replace(/"/g, '\\"')}": ${it.relPath}`);
-        }
+        appendNavTreeLines(lines, items, `api/${catKey}/`, '          ');
     }
 
     lines.push('  - Diagrammes de classes:');
@@ -2380,10 +2908,15 @@ function buildMkdocsConfig(navData, guides) {
     }
     const interFlux = navData.flowDiagrams.filter(d => d.relPath.startsWith('diagrammes/flux/interactions/'));
     if (interFlux.length > 0) {
-        lines.push('      - "Interactions & Clics":');
-        for (const d of interFlux) {
-            lines.push(`          - "${d.title.replace(/"/g, '\\"')}": ${d.relPath}`);
-        }
+        lines.push('      - "Interactions utilisateur":');
+        appendNavTreeLines(
+            lines,
+            interFlux,
+            'diagrammes/flux/interactions/',
+            '          ',
+            catLabels,
+            ['framework', 'page', 'fonctionnalite', 'objet', 'parametre', 'attribut', 'boite', 'autre']
+        );
     }
 
     return lines.join('\n') + '\n';
@@ -2392,6 +2925,11 @@ function buildMkdocsConfig(navData, guides) {
 // ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
+/**
+ * Point d'entrée de l'extracteur : charge les sources, analyse, génère les pages et écrit les fichiers.
+ *
+ * @returns {void}
+ */
 function main() {
     const t0 = Date.now();
     const opts = parseArgs(process.argv);
@@ -2454,7 +2992,7 @@ function main() {
     for (const f of parsedFiles) {
         if (f.classes && f.classes.length === 1) {
             const cls = f.classes[0];
-            classDocByFile.set(toPosix(f.file), `api/${cls.category}/${cls.name}.md`);
+            classDocByFile.set(toPosix(f.file), classApiRelPath(f.file, cls.name));
         }
     }
 
@@ -2509,7 +3047,7 @@ function main() {
 
     const sortedClasses = allClasses.slice().sort((a, b) => a.name.localeCompare(b.name));
     for (const cls of sortedClasses) {
-        const relOut = `api/${cls.category}/${cls.name}.md`;
+        const relOut = classApiRelPath(cls.file, cls.name);
         emit(relOut, renderClassPage(cls, classRegistry, subClassesMap));
         (apiNav[cls.category] || apiNav.autre).push({ title: cls.name, relPath: relOut });
     }

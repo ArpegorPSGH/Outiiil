@@ -1,240 +1,273 @@
 /*
- * RapportCombat.js
+ * Combat.js
  * Hraesvelg
  **********************************************************************/
 
 /**
-* Classe de fonction pour l'analyse d'un rapport de combat, herite des fonctions de la classe Rapport.
-*
-* @class Combat
-* @constructor
-*/
+ * Classe de fonction pour l'analyse d'un rapport de combat (RC).
+ * Fournit l'analyse d'un RC Fourmizzz, la simulation de combats et la génération de rapports HTML.
+ *
+ * @class Combat
+ */
 Utils.register(class Combat {
+    /**
+     * Construit un analyseur de rapport de combat à partir des données fournies.
+     * @param {Object} parametres - Données du rapport (id, RC, lieu, dateHeure, pointDeVue, attaquant, defenseur).
+     */
     constructor(parametres = {}) {
         /**
-        * id du RC dans la messagerie sinon un datetime pour l'analyse dans la boite ou la simulation
-        */
+         * Identifiant du RC dans la messagerie, sinon un datetime pour l'analyse dans la boite ou la simulation.
+         * @type {Integer}
+         */
         this._id = parametres["id"] || -1;
         /**
-        * texte correspondant au RC pour l'analyse
-        */
+         * Texte correspondant au RC pour l'analyse.
+         * @type {String}
+         */
         this._rc = parametres["RC"] || "";
         /**
-        * lieu du combat
-        */
+         * Lieu du combat (0 terrain, 1 fourmilière, 2 loge).
+         * @type {Integer}
+         */
         this._lieu = parametres["lieu"] || 0;
         /**
-        * dateheure du RC seulement pour l'analyse dans la messagerie
-        */
+         * Date et heure du RC, uniquement pour l'analyse dans la messagerie.
+         * @type {Integer}
+         */
         this._dateHeure = parametres["dateHeure"] || -1;
         /**
-        * si on est attaquant ou defenseur
-        * 0 : attaquant
-        * 1 : defenseur
-        */
+         * 0 si on est attaquant, 1 si on est defenseur.
+         * @type {Integer}
+         */
         this._pointDeVue = parametres["pointDeVue"] || 0;
         /**
-        * attaquant dans le combat
-        */
+         * Attaquant dans le combat.
+         * @type {Joueur}
+         */
         this._attaquant = new Joueur(null, { donneesInitiales: { Pseudo: "Attaquant" } });
-        /*
-        * pour l'analyse on peut calculer plusieurs solutions de bonus
-        */
+        /**
+         * Solutions de bonus de lieu pouvant être calculées pour l'analyse.
+         * @type {Array}
+         */
         this._attaquantBonusLieu = new Array();
         /**
-        * armée du joueur 1 correspondant au vous
-        */
+         * Armée du joueur 1 (vous) avant combat.
+         * @type {Armee}
+         */
         this._armeeAv = parametres["attaquant"] || new Armee();
         /**
-        * armee du joueur 1 aprés combat
-        */
+         * Armée du joueur 1 après combat.
+         * @type {Armee}
+         */
         this._armeePe = null;
         /**
-        * armée du joueur 1 aprés combat avec xp
-        */
+         * Armée du joueur 1 après combat, avec XP.
+         * @type {Armee}
+         */
         this._armeeAp = null;
         /**
-        * defenseur dans le combat
-        */
+         * Defenseur dans le combat.
+         * @type {Joueur}
+         */
         this._defenseur = new Joueur(null, { donneesInitiales: { Pseudo: "Défenseur" } });
-        /*
-        * pour l'analyse on peut calculer plusieurs solutions de bonus
-        */
+        /**
+         * Solutions de bonus de lieu pouvant être calculées pour la défense.
+         * @type {Array}
+         */
         this._defenseurBonusLieu = new Array();
         /**
-        *
-        */
+         * Indices des unités dont le temps de pont est proche de 0 ou de 60.
+         * @type {Array}
+         */
         this._defenseurTDP = new Array();
         /**
-        * arméee du joueur 2 avant combat
-        */
+         * Armée du joueur 2 (ennemi) avant combat.
+         * @type {Armee}
+         */
         this._armeeEnnemieAv = parametres["defenseur"] || new Armee();
         /**
-        * armée du joueur 2 aprés combat
-        */
+         * Armée du joueur 2 après combat.
+         * @type {Armee}
+         */
         this._armeeEnnemieAp = null;
         /**
-        *
-        */
+         * Détails des tours de combat.
+         * @type {Array}
+         */
         this._tour = new Array();
     }
     /**
-    *
-    */
+     * Retourne le lieu du combat.
+     * @returns {Integer} Le lieu du combat (0 terrain, 1 fourmilière, 2 loge).
+     */
     get lieu() {
         return this._lieu;
     }
     /**
-    *
-    */
+     * Définit le lieu du combat.
+     * @param {Integer} newLieu - Nouveau lieu (0 terrain, 1 fourmilière, 2 loge).
+     */
     set lieu(newLieu) {
         this._lieu = newLieu;
     }
     /**
-    *
-    */
+     * Retourne la position (point de vue) du combat.
+     * @returns {Integer} 0 si on est attaquant, 1 si on est defenseur.
+     */
     get position() {
         return this._pointDeVue;
     }
     /**
-    *
-    */
+     * Définit la position (point de vue) du combat.
+     * @param {Integer} newPosition - Nouvelle position (0 attaquant, 1 defenseur).
+     */
     set position(newPosition) {
         this._pointDeVue = newPosition;
     }
     /**
-    *
-    */
+     * Retourne l'attaquant du combat.
+     * @returns {Joueur} L'attaquant du combat.
+     */
     get attaquant() {
         return this._attaquant;
     }
     /**
-    *
-    */
+     * Définit l'attaquant du combat.
+     * @param {Joueur} newJoueur - Nouvel attaquant.
+     */
     set attaquant(newJoueur) {
         this._attaquant = newJoueur;
     }
     /**
-    *
-    */
+     * Retourne le defenseur du combat.
+     * @returns {Joueur} Le defenseur du combat.
+     */
     get defenseur() {
         return this._defenseur;
     }
     /**
-    *
-    */
-    set defenseur(newJoueur) {
-        this._defenseur = newJoueur;
+     * Définit le defenseur du combat.
+     * @param {Joueur} newDefenseur - Nouvel defenseur.
+     */
+    set defenseur(newDefenseur) {
+        this._defenseur = newDefenseur;
     }
     /**
-    *
-    */
+     * Retourne l'armée du joueur 1 (vous) avant combat.
+     * @returns {Armee} L'armée du joueur 1 avant combat.
+     */
     get armee1() {
         return this._armeeAv;
     }
     /**
-    *
-    */
+     * Définit l'armée du joueur 1 (vous) avant combat.
+     * @param {Armee} newArmee - Nouvelle armée.
+     */
     set armee1(newArmee) {
         this._armeeAv = newArmee;
     }
     /**
-    *
-    */
+     * Retourne l'armée du joueur 1 après combat, avec XP.
+     * @returns {Armee} L'armée du joueur 1 après combat, avec XP.
+     */
     get armee1Ap() {
         return this._armeeAp;
     }
     /**
-    *
-    */
+     * Définit l'armée du joueur 1 après combat, avec XP.
+     * @param {Armee} newArmee - Nouvelle armée.
+     */
     set armee1Ap(newArmee) {
         this._armeeAp = newArmee;
     }
     /**
-    *
-    */
+     * Retourne l'armée du joueur 2 (ennemi) avant combat.
+     * @returns {Armee} L'armée du joueur 2 avant combat.
+     */
     get armee2() {
         return this._armeeEnnemieAv;
     }
     /**
-    *
-    */
+     * Définit l'armée du joueur 2 (ennemi) avant combat.
+     * @param {Armee} newArmee - Nouvelle armée.
+     */
     set armee2(newArmee) {
         this._armeeEnnemieAv = newArmee;
     }
     /**
-    *
-    */
+     * Retourne l'armée du joueur 2 après combat.
+     * @returns {Armee} L'armée du joueur 2 après combat.
+     */
     get armee2Ap() {
         return this._armeeEnnemieAp;
     }
     /**
-    *
-    */
+     * Définit l'armée du joueur 2 après combat.
+     * @param {Armee} newArmee - Nouvelle armée.
+     */
     set armee2Ap(newArmee) {
         this._armeeEnnemieAp = newArmee;
     }
     /**
-    *
-    */
+     * Retourne les solutions de bonus de lieu de l'attaquant.
+     * @returns {Array} Les solutions de bonus de lieu.
+     */
     get bonusAttaquant() {
         return this._attaquantBonusLieu;
     }
     /**
-    *
-    */
+     * Définit les solutions de bonus de lieu de l'attaquant.
+     * @param {Array} newBonus - Nouvelle liste de solutions.
+     */
     set bonusAttaquant(newBonus) {
         this._attaquantBonusLieu = newBonus;
     }
     /**
-    *
-    */
+     * Retourne les solutions de bonus de lieu de la défense.
+     * @returns {Array} Les solutions de bonus de lieu.
+     */
     get bonusDefenseur() {
         return this._defenseurBonusLieu;
     }
     /**
-    *
-    */
+     * Définit les solutions de bonus de lieu de la défense.
+     * @param {Array} newBonus - Nouvelle liste de solutions.
+     */
     set bonusDefenseur(newBonus) {
         this._defenseurBonusLieu = newBonus;
     }
     /**
-    * Calcule le niveau d'armes en fonction des degats.
-    *
-    * @private
-    * @method getArmes
-    * @param {Integer} fdf de base
-    * @param {Integer} fdf avec bonus
-    * @return {Integer} le niveau d'armes
-    */
+     * Calcule le niveau d'armes en fonction des dégâts.
+     * @private
+     * @param {Integer} base - Base d'armes.
+     * @param {Integer} bonus - Bonus d'armes.
+     * @returns {Integer} Le niveau d'armes.
+     */
     #calculerArmes(base, bonus) {
         return Math.round(bonus / base * 10);
     }
     /**
-    * Calcule le niveau du bouclier.
-    *
-    * @private
-    * @method getBouclier
-    * @param {Integer} degat
-    * @param {Object} armee1
-    * @param {Object} armee2
-    * @return {Integer} le niveau de bouclier
-    */
+     * Calcule le niveau de bouclier.
+     * @private
+     * @param {Integer} degat - Dégâts infligés.
+     * @param {Armee} armee1 - Armée de référence.
+     * @param {Armee} armee2 - Armée de référence.
+     * @returns {Integer} Le niveau de bouclier.
+     */
     #calculerBouclier(degat, armee1, armee2) {
         let viePerdue = armee1.getBaseVie() - armee2.getBaseVie();
         return viePerdue ? Math.round(((degat - viePerdue) / viePerdue) * 10) : -1;
     }
     /**
-    * Calcule le bonus vie selon le lieu.
-    *
-    * @private
-    * @method getBouclierLieu
-    * @param {Integer} degat
-    * @param {Object} armee1
-    * @param {Object} armee2
-    * @param {Integer} armes
-    * @return {String} les solutions possibles.
-    */
+     * Calcule les solutions de bouclier selon le lieu.
+     * @private
+     * @param {Integer} lieu - Lieu (0 terrain, 1 fourmilière, 2 loge).
+     * @param {Integer} degat - Dégâts infligés.
+     * @param {Armee} armee1 - Armée de référence.
+     * @param {Armee} armee2 - Armée de référence.
+     * @param {Integer} armes - Nombre d'armes.
+     * @returns {Array} Les solutions possibles sous forme "bouclier/niveau".
+     */
     #calculerBouclierLieu(lieu, degat, armee1, armee2, armes) {
         let solution = new Array(), viePerdue = armee1.getBaseVie() - armee2.getBaseVie(), tmpLieu = -1;
         switch (lieu) {
@@ -258,8 +291,11 @@ Utils.register(class Combat {
         return solution;
     }
     /**
-    * @private
-    */
+     * Calcule les indices des unités dont le temps de pont est proche de 0 ou de 60.
+     * @private
+     * @param {Armee} armee - Armée analysée.
+     * @returns {Array} Les indices des unités avec tempéraments de pont.
+     */
     #calculerTDP(armee) {
         let tmpTDP = new Array();
         for (let i = 0; i < 140; i++) {
@@ -271,10 +307,10 @@ Utils.register(class Combat {
         return tmpTDP;
     }
     /**
-    * Analyse un rapport sous forme de string.
-    *
-    * @method analyse
-    */
+     * Analyse un rapport de combat sous forme de chaîne.
+     * @async
+     * @returns {Promise<boolean>} Vrai si le RC contient bien les mots-clés attendus.
+     */
     async analyse() {
         let motCle = new Array("Troupes en défense : ", "Troupes en attaque : ", "Vous infligez", "ennemie inflige", "et en tue", "et tuez", "dégâts");
         // si le RC contient bien les mots clés
@@ -359,36 +395,32 @@ Utils.register(class Combat {
         return false;
     }
     /**
-    * Retourne l'armée en retirant d'aprés le rapport les unités perdues suivant le texte.
-    *
-    * @private
-    * @method #retirerPerte
-    * @param {Object} armee
-    * @param {String} separateur
-    * @param {String} nbTour on peut choisir de retirer les pertes sur 1 tour ou plusieurs
-    * @return {Object} armee perdue
-    */
+     * Retire d'une armée les unités perdues selon le rapport.
+     * @private
+     * @param {Armee} armee - Armée d'origine.
+     * @param {String} separateur - Séparateur de texte du rapport.
+     * @param {Integer} [nbTour=100000] - Nombre de tours de pertes à traiter.
+     * @returns {Armee} L'armée avec les unités retirées.
+     */
     #retirerPerte(armee, separateur, nbTour = 100000) {
         let res = new Armee(), total = 0;
         res.unite = armee.unite.slice(0);
-        // Si le rc à plusieurs tours on additionne d'abords les pertes.
+        // Si le rc à plusieurs tours on additionne d'abord les pertes.
         for (let i = 1, tmp = this._rc.split(separateur); i < Math.min(tmp.length, nbTour); total += parseInt(tmp[i++].split('.')[0].replace(/ /g, '')));
         // Tant que le total n'est pas 0 on retire les unités
         return res.#retirerPerte(total);
     }
     /**
-    * Retourne l'armée en ajoutant l'xp.
-    *
-    * @private
-    * @method #ajouterXP
-    * @param {Object} armee
-    * @return {Object} armee avec XP
-    */
+     * Ajoute l'expérience des unités du rapport à l'armée.
+     * @private
+     * @param {Armee} armee - Armée d'origine.
+     * @returns {Armee} L'armée avec les XP ajoutés.
+     */
     #ajouterXP(armee) {
         let res = new Armee();
         res.unite = armee.unite.slice(0);
         let tableXP = [-1, 2, 3, -1, 5, 10, 7, -1, 9, -1, -1, 12, -1, 14, -1];
-        // Pour chaques types d'unitées qui ont XP.
+        // Pour chaques types d'unités qui ont XP.
         for (let i = 1, tmp = this._rc.split("- "); i < tmp.length; i++) {
             let uniteXP = NOM_UNITE.indexOf(tmp[i].replace(/[0-9]/g, '').split("sont")[0].replace(/s /g, ' ').trim()), qteXP = parseInt(tmp[i].replace(/ /g, ''));
             if (uniteXP > 0) {
@@ -399,8 +431,10 @@ Utils.register(class Combat {
         return res;
     }
     /**
-    *
-    */
+     * Génère le HTML de l'analyse du rapport de combat pour la messagerie.
+     * @async
+     * @returns {Promise<String>} Le HTML de l'analyse.
+     */
     async toHTMLMessagerie() {
         let bonusEnnemie = "";
         let recherchesAttaquant = await this._attaquant.lire('Niveaux Recherches');
@@ -413,7 +447,7 @@ Utils.register(class Combat {
             <span style='text-decoration:underline;' class='gras'>Niveau(x)</span><br/>
             <p id="bonus_ennemie_${this._id}">${bonusEnnemie}`;
         if (this._armeeAv.getSommeUnite() < 1000 || this._armeeEnnemieAv.getSommeUnite() < 1000)
-            html += ` <img src='images/attention.gif' alt='attention' title='les unitées sont peut être insuffisantes pour être sur' class='o_vAlign'/> `;
+            html += ` <img src='images/attention.gif' alt='attention' title='les unités sont peut être insuffisantes pour être sur' class='o_vAlign'/> `;
         html += `</p>`;
         // Affichage des TDP possibles
         if (this._defenseurTDP.length) {
@@ -459,8 +493,10 @@ Utils.register(class Combat {
         return html;
     }
     /**
-    *
-    */
+     * Génère le HTML du rapport de combat pour une boîte.
+     * @async
+     * @returns {Promise<String>} Le HTML du rapport.
+     */
     async toHTMLBoite() {
         let bonusAtt = "", bonusDef = "";
         let recherchesAttaquant = await this._attaquant.lire('Niveaux Recherches');
@@ -499,10 +535,10 @@ Utils.register(class Combat {
         return html;
     }
     /**
-    * Simule un combat
-    *
-    * @method simuler
-    */
+     * Simule un combat.
+     * @async
+     * @returns {Promise<Combat>} Cette instance, avec les armées après combat.
+     */
     async simuler() {
         let recherchesAttaquant = await this._attaquant.lire('Niveaux Recherches');
         let recherchesDefenseur = await this._defenseur.lire('Niveaux Recherches');
@@ -549,22 +585,31 @@ Utils.register(class Combat {
         return this;
     }
     /**
-    * @private
-    */
+     * Calcule le pourcentage de réplique du défenseur.
+     * @private
+     * @param {Integer} pointAtt - Points d'attaque de l'attaquant.
+     * @param {Array} pointVie - Vies restantes par unité du défenseur.
+     * @returns {Float} Le pourcentage de réplique (0.1 ou 1).
+     */
     #calculerReplique(pointAtt, pointVie) {
         if (pointAtt > pointVie)
             return 0.1;
         return 1;
     }
     /**
-    * @private
-    */
+     * Retire les unités de l'armée selon les dégâts infligés.
+     * @private
+     * @param {Armee} armee - Armée d'origine.
+     * @param {Array} vieUnite - Vies restantes par unité.
+     * @param {Integer} degatInflige - Dégâts infligés.
+     * @returns {Object} L'armée finale et les vies restantes.
+     */
     #retirerVie(armee, vieUnite, degatInflige) {
         let armeePerdu = new Armee();
         armeePerdu.unite = armee.unite.slice(0);
         for (let i = 0; i < armeePerdu.unite.length; i++) {
             if (armeePerdu.unite[i]) { // si on a des unités
-                if (vieUnite[i] >= degatInflige) { // est ce que la vie de cette unité suffit pour couvrir les degat
+                if (vieUnite[i] >= degatInflige) { // est ce que la vie de cette unité suffit pour couvrir les degats
                     armeePerdu.unite[i] = (armee.unite[i] * (vieUnite[i] - degatInflige)) / vieUnite[i];
                     vieUnite[i] -= degatInflige;
                     break;
@@ -578,8 +623,15 @@ Utils.register(class Combat {
         return { armeeFinale: armeePerdu, vieFinale: vieUnite };
     }
     /**
-    * @private
-    */
+     * Calcule la vie d'une unité en fonction de son nombre, du bonus et du lieu.
+     * @private
+     * @param {Integer} nombre - Nombre de l'unité.
+     * @param {Integer} unite - Index de l'unité.
+     * @param {Integer} bonusBouclier - Bonus de bouclier (en pourcentage).
+     * @param {Integer} lieu - Lieu (domicile, loge ou terrain).
+     * @param {Integer} bonusLieu - Bonus du lieu.
+     * @returns {Integer} La vie de l'unité.
+     */
     #calculerVieUnite(nombre, unite, bonusBouclier, lieu, bonusLieu) {
         let vie = nombre * VIE_UNITE[unite] + Math.round(nombre * VIE_UNITE[unite] * bonusBouclier / 10);
         switch (parseInt(lieu)) {
@@ -595,16 +647,18 @@ Utils.register(class Combat {
         return vie;
     }
     /**
-    * @private
-    */
+     * Calcule le ratio d'XP de l'attaquant (non implémenté).
+     * @private
+     * @returns {Integer} Le ratio d'XP (0).
+     */
     #calculeRatioXPAttaquant() {
         //let coeff = new Array(0, 0.05, 0.15);
         //return Math.pow(this._armeeEnnemieAv.getPotentielXP() / this._armeeAv.getPotentielXP() * 0.66, 2) * (1 + 0.1 * EtableATT) * 1 / (1 + 0.1 * armesATT) * (1 + armesDef * 0.1) * 1 / (1 + 0.1 * bouclierAtt) * (1 + bouclierDef * 0.1 + (niveauLieuDef + 2) * coeff[this._lieu]);
         return 0;
     }
     /**
-    *
-    */
+     * Calcule le ratio d'XP du défenseur (ancienne implémentation commentée, non utilisée).
+     */
     //    calculeRatioXPDefenseur()
     //    {
     //        let coef = new Array(0, 0.05, 0.15);
@@ -615,24 +669,32 @@ Utils.register(class Combat {
     //    $this->ratio_XP = pow($lui->get_PuissanceXP()/$nous->get_PuissanceXP()*0.66,2);
     // $this->ratio_XP *= 1/(1 + 0.1*$nous->niveaux['bouclier'] + ($this->defenseur->niveaux['niveau_lieu'] + 2)*$coeffs[$this->defenseur->niveaux['lieu']]) *  (1 + $lui->niveaux['bouclier']*0.1);
     /**
-    * @private
-    */
+     * Calcule l'armée après attribution du XP.
+     * @private
+     * @param {Armee} armee - Armée d'origine.
+     * @param {Float} ratio - Ratio d'XP.
+     * @returns {Armee} L'armée avec le XP distribué.
+     */
     #calculeUniteXP(armee, ratio) {
         let ordreXP = new Array(1, 2, 4, 5, 6, 8, 11, 13), armeeXP = new Armee();
         ordreXP.forEach((val, i) => { armeeXP.unite[val] = Math.round(armee.unite[val] * ratio); });
         return armee;
     }
     /**
-    *
-    */
+     * Génère une boîte de rapport de combat.
+     * @async
+     * @returns {Promise<Combat>} Cette instance, avec le rapport généré.
+     */
     async genererRC() {
         let boiteRC = new BoiteRapport(this._id, this._pointDeVue == 0 ? this.#genererRCAttaquant() : this.#genererRCDefenseur());
         await boiteRC.afficher();
         return this;
     }
     /**
-    * @private
-    */
+     * Génère le RC pour un combat où vous êtes l'attaquant.
+     * @private
+     * @returns {String} Le texte du RC.
+     */
     #genererRCAttaquant() {
         this._rc = `<span class="gras">Vous attaquez ${parseInt(this._lieu) ? "la " + LIBELLE_LIEU[this._lieu] : "le " + LIBELLE_LIEU[this._lieu]} de Inconnu :</span><br/><br/>`;
         // troupe en attaques
@@ -642,7 +704,7 @@ Utils.register(class Combat {
         // on affiche les tours
         for (let i = 0; i < this._tour.length; i++) {
             this._rc += `Vous infligez <span class="gras">${numeral(this._tour[i][0]).format()} (+${numeral(this._tour[i][1]).format()})</span> dégats et tuez <span class="gras">${numeral(this._tour[i][2]).format()}</span> ennemies.<br/>`;
-            this._rc += `L'ennemie inflige <span class="gras">${numeral(this._tour[i][3]).format()} (+${numeral(this._tour[i][4]).format()})</span> dégats à vos fourmis et en tue <span class="gras">${numeral(this._tour[i][5]).format()}</span>.<br/><br/>`;
+            this._rc += `L'ennemie inflige <span class="gras">${numeral(this._tour[i][3]).format()} (+${numeral(this._tour[i][4]).format()})</span> dégâts à vos fourmis et en tue <span class="gras">${numeral(this._tour[i][5]).format()}</span>.<br/><br/>`;
         }
         // j'ai gagné
         if (this._armeeAp.getBaseVie()) {
@@ -660,8 +722,10 @@ Utils.register(class Combat {
         return this._rc;
     }
     /**
-    * @private
-    */
+     * Génère le RC pour un combat où l'ennemi attaque votre position.
+     * @private
+     * @returns {String} Le texte du RC.
+     */
     #genererRCDefenseur() {
         this._rc = `<span class="gras">Inconnu attaque votre ${LIBELLE_LIEU[this._lieu]} :</span><br/><br/>`;
         // troupe en attaques
@@ -670,8 +734,8 @@ Utils.register(class Combat {
         this._rc += `Troupes en défense : ${this._armeeEnnemieAv.toString()}<br/><br/>`;
         // on affiche les tours
         for (let i = 0; i < this._tour.length; i++) {
-            this._rc += `L'ennemie inflige <span class="gras">${numeral(this._tour[i][0]).format()} (+${numeral(this._tour[i][1]).format()})</span> dégats à vos fourmis et en tue <span class="gras">${numeral(this._tour[i][2]).format()}</span>.<br/><br/>`;
-            this._rc += `Vous infligez <span class="gras">${numeral(this._tour[i][3]).format()} (+${numeral(this._tour[i][4]).format()})</span> dégats et tuez <span class="gras">${numeral(this._tour[i][5]).format()}</span> ennemies.<br/>`;
+            this._rc += `L'ennemie inflige <span class="gras">${numeral(this._tour[i][0]).format()} (+${numeral(this._tour[i][1]).format()})</span> dégâts à vos fourmis et en tue <span class="gras">${numeral(this._tour[i][2]).format()}</span>.<br/><br/>`;
+            this._rc += `Vous infligez <span class="gras">${numeral(this._tour[i][3]).format()} (+${numeral(this._tour[i][4]).format()})</span> dégâts et tuez <span class="gras">${numeral(this._tour[i][5]).format()}</span> ennemies.<br/>`;
         }
         // j'ai perdu
         if (this._armeeAp.getBaseVie()) {
@@ -682,9 +746,9 @@ Utils.register(class Combat {
             // j'ai gagné
         } else {
             if (this._tour.length > 1)
-                this._rc += `Le combat était difficile, l’ennemi était résistant, mais votre stratégie l’a emporté.<br/>Vous avez gagné cette bataille ! L’ennemie est repoussé.<br/>`;
+                this._rc += `Le combat était difficile, l’ennemi était résistant, mais votre stratégie l’a emporté.<br/>Vous avez gagné cette bataille ! L’ennemi est repoussé.<br/>`;
             else
-                this._rc += `Vous n’avez fait qu’une bouchée des espions de l’ennemi ... Restez vigilant, le gros de ses troupes est sûrement déjà en route.<br/>Vous avez gagné cette bataille ! L’ennemie est repoussé.<br/>`;
+                this._rc += `Vous n’avez fait qu’une bouchée des espions de l’ennemi ... Restez vigilant, le gros de ses troupes est sûrement déjà en route.<br/>Vous avez gagné cette bataille ! L’ennemi est repoussé.<br/>`;
         }
         return this._rc;
     }

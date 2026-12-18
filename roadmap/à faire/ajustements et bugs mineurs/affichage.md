@@ -29,6 +29,7 @@ Ajuster divers affichages pour des raisons esthétiques.
 - Se remémorer l'onglet sélectionné et la position du slider des boites du dock d'une page à l'autre
 - Définir des paramètres de couleur pour les jauges
 - Page membres, recenser l'activité (actif, inactif 3 jours ou 10 jours) des joueurs extérieurs via Outiiil
+- Mettre le niveau de la construction/recherche de la demande dans le tableau
 
 ## Plan d'Implémentation
 

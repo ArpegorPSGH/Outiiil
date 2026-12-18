@@ -1,31 +1,51 @@
+/**
+ * FonctionnaliteAlliance.js
+ * Classe mère des fonctionnalités liées à l'alliance utilisant le forum comme stockage.
+ * Gère la découverte des dépendances ObjetForum, le cache, la vérification des conditions
+ * initiales (versions, sections, appartenance, droits) et l'exécution transactionnelle.
+ */
+
+/**
+ * Classe mère de toute fonctionnalité d'alliance exploitant des objets stockés sur le forum.
+ *
+ * @class FonctionnaliteAlliance
+ */
 Utils.register(class FonctionnaliteAlliance {
+    // --- Configuration déclarative statique ---
+
     /**
-     * Configuration déclarative. Liste des abréviations de la fonctionnalité.
+     * Configuration déclarative. Liste des abréviations historiques de la fonctionnalité.
+     * La dernière entrée identifie la fonctionnalité dans le gestionnaire de droits.
+     * @static
      * @type {Array<String>}
      */
     static ABREVIATIONS_HISTORY = [];
 
     /**
      * Niveau de droit outiiil requis pour initialiser la fonctionnalité.
+     * @static
      * @type {String}
      */
     static NIVEAU_DROIT_OUTIIIL_REQUIS = 'R';
 
     /**
      * Niveau de droit fourmizzz requis pour initialiser la fonctionnalité.
+     * @static
      * @type {String}
      */
     static NIVEAU_DROIT_FOURMIZZZ_REQUIS = "Administrer l'alliance";
 
     /**
      * Vérification de l'état de membre requis pour initialiser la fonctionnalité.
+     * @static
      * @type {boolean}
      */
     static VERIFICATION_MEMBRE_REQUIS = true;
 
+    // --- Propriétés d'instance ---
+
     /**
      * Liste des instances des classes ObjetForum utilisées par la fonctionnalité.
-     * @private
      * @type {Array<ObjetForum>}
      */
     objetsDependants = [];
@@ -44,10 +64,14 @@ Utils.register(class FonctionnaliteAlliance {
         this.page = page;
     }
 
+    // --- Cycle de vie et transactions ---
+
     /**
      * Exécute une série d'opérations dans le contexte d'une transaction.
+     * Supporte l'imbrication (nesting) et bloque les lancements concurrents hors contexte transactionnel.
+     * @async
      * @param {Function} callback - La fonction asynchrone contenant les opérations à exécuter.
-     * @returns {Promise<any>} Le résultat du callback.
+     * @returns {Promise<*>} Le résultat du callback, ou null si une autre transaction est déjà active hors imbrication.
      */
     async executerTransaction(callback) {
         if (transaction !== null) {
@@ -60,38 +84,29 @@ Utils.register(class FonctionnaliteAlliance {
                 return await callback();
             }
 
+            // Bloque l'exécution concurrente hors nesting (ex: tâche de fond autonome) et informe l'utilisateur
             $j.toast({
                 ...TOAST_WARNING,
                 text: "Une opération est déjà en cours, veuillez patienter."
             });
-            return null; // Bloque l'exécution concurrente hors nesting (ex: tâche de fond autonome)
+            return null;
         }
 
-        // if (transaction2 != null) {
-        //     transaction3 = new Transaction();
-        //     transaction = transaction3;
-        // } else {
-        //     transaction2 = new Transaction();
-        //     transaction = transaction2;
-        // }
+        // Ouvre une nouvelle transaction globale et garantit sa libération dans le finally
         transaction = new Transaction(this);
 
         try {
             const resultat = await transaction.run(callback);
             return resultat;
         } finally {
-            // if (transaction === transaction2) {
-            //     transaction2 = null;
-            // } else if (transaction === transaction3) {
-            //     transaction3 = null;
-            // }
             transaction = null;
         }
     }
 
     /**
-     * Gère la séquence d'initialisation asynchrone de la fonctionnalité.
-     * @returns {Promise<Boolean>}
+     * Gère la séquence d'initialisation asynchrone de la fonctionnalité (conditions initiales puis exécution).
+     * @async
+     * @returns {Promise<Boolean>} True si l'initialisation et le lancement ont réussi, sinon false.
      */
     async init() {
         try {
@@ -112,20 +127,24 @@ Utils.register(class FonctionnaliteAlliance {
     /**
      * Regroupe les vérifications critiques (version, appartenance, droits) nécessaires
      * à l'exécution ou à la sécurisation d'une action.
+     * @async
      * @param {Boolean} [forcerRafraichissement=false] - Si true, rafraîchit les gestionnaires et données clés.
-     * @returns {Promise<Boolean>} - True si toutes les conditions sont remplies.
+     * @returns {Promise<Boolean>} True si toutes les conditions sont remplies.
      */
     async verifierConditionsInitiales(forcerRafraichissement = false) {
+        // 1. Vérification des versions logiques et de l'existence des sections requises
         if (!await this.verifierVersionSuffisanteEtPresenceSections(forcerRafraichissement)) {
             console.log(`[${this.constructor.name}] Conditions de version ou de section non remplies.`);
             return false;
         }
 
+        // 2. Vérification facultative de la présence du joueur courant parmi les membres recensés
         if (this.constructor.VERIFICATION_MEMBRE_REQUIS && !await this.verifierPresenceSujetMembre(forcerRafraichissement)) {
             console.log(`[${this.constructor.name}] Le joueur n'est pas membre.`);
             return false;
         }
 
+        // 3. Vérification des droits Outiiil et Fourmizzz requis
         if (!await this.verifierDroits(forcerRafraichissement)) {
             console.log(`[${this.constructor.name}] Droits d'initialisation insuffisants.`);
             return false;
@@ -133,6 +152,8 @@ Utils.register(class FonctionnaliteAlliance {
 
         return true;
     }
+
+    // --- Analyse AST et résolution des dépendances ---
 
     /**
      * Découvre et instancie les classes ObjetForum dont cette fonctionnalité dépend en analysant le code.
@@ -151,11 +172,10 @@ Utils.register(class FonctionnaliteAlliance {
         const allIdentifiers = new Set();
 
         try {
-            // Utilise acorn pour parser le code et générer un AST.
-            // Mise à jour de ecmaVersion à 2022 pour supporter les champs de classe statiques.
+            // Utilise acorn pour parser le code et générer un AST (ecmaVersion 2022 pour les champs statiques).
             const ast = acorn.parse(codeSource, { ecmaVersion: 2022, sourceType: 'script' });
 
-            // Fonction récursive simple pour parcourir l'AST et collecter tous les identifiants.
+            // Parcourt récursivement l'AST pour collecter tous les identifiants référencés
             function collectIdentifiers(node) {
                 if (!node) return;
                 if (node.type === 'Identifier') {
@@ -185,26 +205,26 @@ Utils.register(class FonctionnaliteAlliance {
 
         // Parcourt les identifiants trouvés pour les résoudre en classes ObjetForum.
         for (const nom of allIdentifiers) {
-            // Scénario 1: L'identifiant est directement le nom d'une classe ObjetForum.
+            // Scénario 1 : L'identifiant est directement le nom d'une classe ObjetForum.
             if (registreObjetForums.has(nom)) {
                 dependancesTrouvees.add(nom);
             }
-            // Scénario 2: L'identifiant est une variable globale pointant vers une instance
+            // Scénario 2 : L'identifiant est une variable globale pointant vers une instance
             // d'ObjetForum. On résout par instanceof contre les classes enregistrées :
             // plus fiable qu'une carte des types (pas de fetch, pas de parsing AST, pas de
             // cohérence timing à préserver) et O(n×m) avec n=m≈10, donc négligeable.
             const instance = window[nom];
             if (instance && typeof instance === 'object') {
-                for (const [nomClasse, Classe] of registreObjetForums) {
+                for (const [nomClasseEnregistree, Classe] of registreObjetForums) {
                     if (instance instanceof Classe) {
-                        dependancesTrouvees.add(nomClasse);
+                        dependancesTrouvees.add(nomClasseEnregistree);
                         break;
                     }
                 }
             }
         }
 
-        // Instancie chaque classe de dépendance unique.
+        // Instancie chaque classe de dépendance unique (ou réutilise son singleton global s'il existe).
         const instancesDependances = [];
         for (const nomClasseDependance of dependancesTrouvees) {
             const ClasseDependance = registreObjetForums.get(nomClasseDependance);
@@ -226,7 +246,7 @@ Utils.register(class FonctionnaliteAlliance {
 
     /**
      * Analyse statiquement le code de la fonctionnalité pour identifier tous les appels à chargerObjetsForum.
-     * @returns {Array<Array<Object>>} - Liste des signatures d'appels (tableau d'arguments décrits).
+     * @returns {Array<Array<Object>>} Liste des signatures d'appels (tableau d'arguments décrits).
      */
     determinerAppelsChargement() {
         const nomClasse = this.constructor.name;
@@ -234,7 +254,7 @@ Utils.register(class FonctionnaliteAlliance {
             return appelsChargementCache.get(nomClasse);
         }
 
-        // Concatène le code source de la classe actuelle
+        // Concatène le code source de la classe actuelle et de sa classe parente
         const codeSource = this.constructor.toString() + '\n' + Object.getPrototypeOf(this.constructor).toString();
         const clesUniques = new Set();
         const appels = [];
@@ -242,6 +262,7 @@ Utils.register(class FonctionnaliteAlliance {
         try {
             const ast = acorn.parse(codeSource, { ecmaVersion: 2022, sourceType: 'script' });
 
+            // Parcourt l'AST pour extraire chaque signature unique d'appel à chargerObjetsForum
             const traverse = (node) => {
                 if (!node) return;
 
@@ -295,14 +316,15 @@ Utils.register(class FonctionnaliteAlliance {
     }
 
     /**
-     * Rafraîchit l'intégralité des données forum utilisées par la fonctionnalité,
-     * en vidant les caches appropriés et en rejouant les chargements détectés.
+     * Vide les caches d'objets forum utilisés par la fonctionnalité afin de forcer
+     * un rechargement frais lors des prochains appels.
+     * @async
      * @returns {Promise<void>}
      */
     async rafraichirDonneesFonctionnalite() {
         const signatures = this.determinerAppelsChargement();
 
-        // Identifier les classes impliquées pour vider leur cache
+        // Identifie les classes d'ObjetForum ciblées pour purger leurs entrées en cache
         const classesUniques = new Set();
         signatures.forEach(sig => {
             if (sig.length > 0 && sig[0].type === 'Identifier') {
@@ -333,14 +355,17 @@ Utils.register(class FonctionnaliteAlliance {
 
     /**
      * Capture l'état actuel de tous les objets forum chargés pour cette fonctionnalité.
-     * @param {Set<String>} classesIdentifiees - Les noms des classes à inclure dans l'empreinte.
-     * @returns {Promise<String>} - L'empreinte globale sérialisée.
+     * Utilisé par ActionSecurisee pour détecter toute modification concurrente entre affichage et écriture.
+     * @async
+     * @protected
+     * @param {Array<Array<Object>>} signaturesAppels - Signatures d'appels détectées par determinerAppelsChargement().
+     * @returns {Promise<String>} L'empreinte globale sérialisée.
      */
     async _prendreEmpreinteGlobale(signaturesAppels) {
         const empreinteTotale = {};
 
         for (const sig of signaturesAppels) {
-            // Résolution des arguments pour l'appel à chargerObjetsForum
+            // Résout dynamiquement chaque argument de la signature AST pour rejouer chargerObjetsForum
             const resolvedArgs = sig.map(arg => {
                 if (arg.type === 'Identifier') {
                     if (arg.value === 'true') return true;
@@ -353,7 +378,8 @@ Utils.register(class FonctionnaliteAlliance {
 
             if (resolvedArgs[0]) {
                 const nomClasse = resolvedArgs[0].name;
-                const keySig = JSON.stringify(sig); // Utiliser la signature comme clé pour différencier les chargements
+                // Inclut la signature complète dans la clé pour différencier plusieurs chargements d'une même classe
+                const keySig = JSON.stringify(sig);
 
                 console.log(`[${this.constructor.name}] Prise d'empreinte pour la signature : chargerObjetsForum(${sig.map(a => a.value || a.raw).join(', ')})`);
                 let objets;
@@ -368,14 +394,18 @@ Utils.register(class FonctionnaliteAlliance {
         return JSON.stringify(empreinteTotale);
     }
 
+    // --- Vérifications de versions, sections, appartenance et droits ---
+
     /**
      * Vérifie que tous les objets dépendants ont une version compatible et que leurs sections existent.
-     * @param {Boolean} [forcerRafraichissement=false] - Si true, rafraîchit le gestionnaire de versions.
-     * @returns {Boolean} - True si tout est valide, sinon false.
+     * @async
+     * @param {Boolean} [forcerRafraichissement=false] - Si true, vide le cache des sections et rafraîchit le gestionnaire de versions.
+     * @returns {Promise<Boolean>} True si tout est valide, sinon false.
      */
     async verifierVersionSuffisanteEtPresenceSections(forcerRafraichissement = false) {
         this.#decouvrirObjetForumsDependants();
 
+        // En cas de rafraîchissement forcé, réinitialise le cache de sections et les IDs des objets dépendants
         if (forcerRafraichissement) {
             sectionsEnCache.clear();
             this.objetsDependants.forEach(obj => obj.actualiserIdsSection());
@@ -391,6 +421,7 @@ Utils.register(class FonctionnaliteAlliance {
             return false;
         }
 
+        // Valide la version logique et l'existence de la section pour chaque ObjetForum utilisé
         for (const objet of this.objetsDependants) {
             if (!(await objet.verifierVersionSuffisante())) {
                 console.log(`Échec de la vérification de version pour l'objet ${objet.constructor.name}`);
@@ -406,13 +437,15 @@ Utils.register(class FonctionnaliteAlliance {
 
     /**
      * Vérifie si le joueur actuel est bien membre de l'alliance en se basant sur la liste des joueurs.
+     * @async
      * @param {Boolean} [forcerRafraichissement=false] - Si true, force le rechargement de la liste des joueurs en ignorant le cache.
-     * @returns {Promise<Boolean>} - True si le joueur est membre, sinon false.
+     * @returns {Promise<Boolean>} True si le joueur est membre, sinon false.
      */
     async verifierPresenceSujetMembre(forcerRafraichissement = false) {
         if (forcerRafraichissement) {
             FonctionnaliteAlliance.#viderCacheClasse(Joueur);
         }
+
         let joueurs;
         await this.executerTransaction(async () => {
             joueurs = await this.chargerObjetsForum(Joueur, false);
@@ -421,15 +454,16 @@ Utils.register(class FonctionnaliteAlliance {
             console.error(`[${this.constructor.name}] Impossible de charger la liste des joueurs.`);
             return false;
         }
-        const pseudoJoueurActuel = await monProfilJoueur.lire('Pseudo'); // En supposant que `pseudo` contient le pseudo du joueur connecté.
+
+        const pseudoJoueurActuel = await monProfilJoueur.lire('Pseudo');
         if (!pseudoJoueurActuel) {
             console.error(`[${this.constructor.name}] Le pseudo du joueur actuel n'a pas pu être déterminé.`);
             return false;
         }
 
+        // Recherche le pseudo du joueur connecté parmi les sujets Joueur chargés
         const estMembre = await Promise.all(joueurs.map(async joueur => {
             const joueurPseudo = await joueur.lire('Pseudo');
-            // 'Pseudo' est le nom du paramètre dans la classe Joueur.
             return joueurPseudo === pseudoJoueurActuel;
         })).then(results => results.some(result => result));
 
@@ -442,8 +476,9 @@ Utils.register(class FonctionnaliteAlliance {
 
     /**
      * Demande au gestionnaire de droits de rafraîchir sa liste de droits.
-     * @returns {Promise<void>}
+     * @async
      * @private
+     * @returns {Promise<void>}
      */
     async #rafraichirDroits() {
         // On passe 'this' pour que le gestionnaire puisse utiliser les méthodes de la fonctionnalité,
@@ -455,8 +490,9 @@ Utils.register(class FonctionnaliteAlliance {
 
     /**
      * Vérifie si le joueur actuel a le niveau de droit requis pour cette fonctionnalité.
-     * @param {String} niveauRequis - Le niveau de droit à vérifier (ex: 'R', 'N', 'A').
-     * @returns {Boolean} - True si le joueur a le droit suffisant, sinon false.
+     * @async
+     * @param {String} niveauOutiiilRequis - Le niveau de droit Outiiil à vérifier (ex: 'R', 'N', 'A').
+     * @returns {Promise<Boolean>} True si le joueur a le droit suffisant, sinon false.
      */
     async verifierDroit(niveauOutiiilRequis) {
         const abrevHistory = this.constructor.ABREVIATIONS_HISTORY;
@@ -471,8 +507,9 @@ Utils.register(class FonctionnaliteAlliance {
     /**
      * Vérifie que le joueur a les droits suffisants pour l'initialisation de la fonctionnalité,
      * en se basant sur les attributs `NIVEAU_DROIT_OUTIIIL_REQUIS` et `NIVEAU_DROIT_FOURMIZZZ_REQUIS`.
+     * @async
      * @param {Boolean} [forcerRafraichissement=false] - Si true, rafraîchit le gestionnaire de droits.
-     * @returns {Promise<Boolean>} - True si le joueur a le droit requis, sinon false.
+     * @returns {Promise<Boolean>} True si le joueur a le droit requis, sinon false.
      */
     async verifierDroits(forcerRafraichissement = false) {
         if (forcerRafraichissement) {
@@ -485,13 +522,15 @@ Utils.register(class FonctionnaliteAlliance {
         return aDroitOutiiil;
     }
 
+    // --- Chargement et gestion du cache des objets forum ---
+
     /**
      * Charge en masse toutes les instances d'un type d'objet depuis le forum, en utilisant un cache de page.
-     * @template T
-     * @param {new() => T} ClasseObjetForum - La classe de l'objet à charger.
-     * @param {Boolean} chargerContenus - Si true, charge aussi les objets contenus.
+     * @async
+     * @param {new() => ObjetForum} ClasseObjetForum - La classe de l'objet à charger.
+     * @param {Boolean} [chargerContenus=true] - Si true, charge aussi les objets contenus.
      * @param {Object} [optionsInstance={}] - Options supplémentaires passées au constructeur de chaque instance créée.
-     * @returns {Promise<Array<T>>} - Une promesse qui résout avec un tableau d'instances de l'objet.
+     * @returns {Promise<Array<ObjetForum>>} Une promesse qui résout avec un tableau d'instances de l'objet.
      */
     async chargerObjetsForum(ClasseObjetForum, chargerContenus = true, optionsInstance = {}) {
         const nomClasse = ClasseObjetForum.name;
@@ -504,6 +543,7 @@ Utils.register(class FonctionnaliteAlliance {
 
         const objetsCharges = [];
 
+        // Si l'autre variante (avec/sans contenus) est déjà en cache, réutilise ses IDs pour rafraîchir sans relister les sections
         if (objetForumsCache.has(cleOpposee)) {
             console.log(`[${this.constructor.name}] Utilisation du cache existant (${cleOpposee}) pour charger ${cleDemande} via rafraîchissement.`);
             const objetsEnCacheOppose = objetForumsCache.get(cleOpposee);
@@ -518,12 +558,14 @@ Utils.register(class FonctionnaliteAlliance {
             return nouveauxObjets;
         }
 
+        // Instancie un objet temporaire pour lire la liste des sections configurées sur la classe cible
         const instanceTemporaire = new ClasseObjetForum();
         if (!instanceTemporaire.idsSection || instanceTemporaire.idsSection.length === 0) {
             console.warn(`La classe ${nomClasse} n'a pas d'idsSection configurés.`);
             return [];
         }
 
+        // Récupère les sujets dans l'ensemble des sections historiques de l'objet
         let tousLesSujets = [];
         for (const idSection of instanceTemporaire.idsSection) {
             try {
@@ -538,11 +580,12 @@ Utils.register(class FonctionnaliteAlliance {
             }
         }
 
+        // Instancie et rafraîchit chaque objet, puis migre les sujets trouvés dans une ancienne section vers la plus récente
         for (const sujet of tousLesSujets) {
             const instance = new ClasseObjetForum(this, { ...optionsInstance, idSujet: parseInt(sujet.id, 10), idSection: sujet.idSectionSource });
             const chargementReussi = await instance.rafraichir(chargerContenus, false);
             if (chargementReussi) {
-                // Transfert du sujet si nécessaire :
+                // Transfère automatiquement le sujet s'il provient d'une ancienne section de LOCATION_HISTORY
                 const idDerniereSection = instance.idsSection[instance.idsSection.length - 1];
                 if (sujet.idSectionSource !== idDerniereSection) {
                     console.log(`[${this.constructor.name}] Transfert du sujet ID ${instance.idSujet} de la section ${sujet.idSectionSource} vers la section ${idDerniereSection}.`);
@@ -558,7 +601,6 @@ Utils.register(class FonctionnaliteAlliance {
         // Détection et suppression des doublons logiques sur les objets principaux
         const listeSansDoublons = await Utils.eliminerDoublons(objetsCharges);
 
-        console.log('objetsCharges (sans doublons): ', listeSansDoublons)
         objetForumsCache.set(cleDemande, listeSansDoublons);
         return listeSansDoublons;
     }
@@ -566,12 +608,14 @@ Utils.register(class FonctionnaliteAlliance {
     /**
      * Met à jour le cache global des objets forum avec une instance donnée.
      * Si l'objet existe déjà (même idSujet), il est remplacé ou supprimé. Sinon, il est ajouté en début de liste.
+     * @async
+     * @static
      * @param {ObjetForum} objet - L'instance de l'objet à mettre en cache.
      * @param {Boolean} [supprimer=false] - Si true, retire l'objet du cache.
-     * @static
+     * @returns {Promise<void>}
      */
     static async mettreAJourCache(objet, supprimer = false) {
-
+        // Seuls les objets principaux stockés en titre de sujet sont indexés dans objetForumsCache
         if (objet.getLastLocation().lieu !== 'titre') {
             return;
         }
@@ -596,18 +640,18 @@ Utils.register(class FonctionnaliteAlliance {
                         liste[index] = objet;
                     } else {
                         console.log(`[FonctionnaliteAlliance] Mise à jour partielle (données) de l'objet ${nomClasse} (ID: ${objet.idSujet}) dans le cache ${key}.`);
-                        // Transfert des paramètres et attributs de l'objet modifié vers l'objet en cache (qui garde ses flag/contenus propres)
+                        // Transfère les paramètres et attributs de l'objet modifié vers l'objet en cache (qui garde ses flag/contenus propres)
                         const donnees = await objet.lire(['paramètres', 'attributs non calculés']);
                         await objetEnCache.ecrire(donnees);
                     }
                 }
             } else if (!supprimer) {
-                // Ajout au cache existant
+                // Ajout au cache existant : conserve l'instance complète ou crée une copie légère sans contenus selon la clé
                 if (!aDesContenus || keyFlag && aDesContenus) {
                     console.log(`[FonctionnaliteAlliance] Ajout de l'objet ${nomClasse} (ID: ${objet.idSujet}) au début du cache ${key}.`);
                     liste.unshift(objet);
                 } else {
-                    // Liste sans contenants mais objet avec contenus -> ajout d'une version légère
+                    // Liste sans contenus mais objet avec contenus -> ajout d'une version légère
                     console.log(`[FonctionnaliteAlliance] Ajout d'une version légère de l'objet ${nomClasse} (ID: ${objet.idSujet}) dans le cache ${key}.`);
                     const instanceLegere = new objet.constructor(objet.fonctionnaliteCreatrice, { idSujet: objet.idSujet, idSection: objet.idSection });
                     const donnees = await objet.lire(['paramètres', 'attributs non calculés']);

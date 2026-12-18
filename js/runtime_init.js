@@ -1,25 +1,43 @@
 /*
  * runtime_init.js
- * Initialization code for the dynamic runtime (user script in MAIN world).
- * Handles:
- *   - Waiting for browserAPI to become ready
- *   - Loading cached images from chrome.storage.local via browserAPI
- *   - Setting up window.OUTIIIL_DYNAMIC_IMAGES with blob URLs
- *   - Exposing the extension version on window.VERSION
+ * Code d'initialisation du runtime dynamique (user script dans le monde MAIN).
+ * Gère :
+ *   - L'attente de la disponibilité de browserAPI
+ *   - Le chargement des images mises en cache dans chrome.storage.local via browserAPI
+ *   - La publication de window.OUTIIIL_DYNAMIC_IMAGES avec des Blob URLs
+ *   - L'exposition de la version de l'extension sur window.VERSION
  *
- * This file is prepended to the runtime bundle before the game logic.
+ * Ce fichier est préfixé au bundle du runtime avant la logique métier du jeu.
  */
 
 (function () {
     'use strict';
 
-    const STORAGE_KEY_IMAGES = 'outiiil_cached_images';
-    const STORAGE_KEY_VERSION = 'outiiil_runtime_version';
-    const STORAGE_KEY_BROWSER_API = 'outiiil_browser_api_code';
+    // --- Configuration ---
 
-    // The update toast is owned by the bridge (isolated world). The runtime only
-    // ships this configuration so the toast matches the product's look & wording.
-    // The bridge applies a built-in fallback for any field left undefined.
+    /**
+     * Clé de stockage local contenant la map des images mises en cache (chemin -> data URL).
+     *
+     * @type {string}
+     * @const
+     */
+    const STORAGE_KEY_IMAGES = 'outiiil_cached_images';
+
+    /**
+     * Clé de stockage local contenant la version du runtime actuellement enregistrée.
+     *
+     * @type {string}
+     * @const
+     */
+    const STORAGE_KEY_VERSION = 'outiiil_runtime_version';
+
+    /**
+     * Configuration visuelle et textuelle du toast de mise à jour poussée au bridge (monde ISOLATED).
+     * Le bridge applique des valeurs de repli intégrées pour tout champ omis.
+     *
+     * @type {Object}
+     * @const
+     */
     const TOAST_CONFIG = {
         title: 'Outiiil',
         inProgressText: 'Mise à jour Outiiil en cours...',
@@ -53,6 +71,11 @@
         reloadingBackground: 'rgba(255,247,214,0.97)'
     };
 
+    /**
+     * Envoie la configuration du toast de mise à jour au bridge via `window.postMessage`.
+     *
+     * @returns {void}
+     */
     function sendToastConfig() {
         try {
             window.postMessage({
@@ -65,16 +88,35 @@
         }
     }
 
-    // --- Reload coordination (keep in-progress transactions intact) ----------
-    // Only the MAIN world knows whether a Transaction is running. Transaction.js
-    // publishes `window.__outiiilTransactionActive` and dispatches
-    // `outiiil:transaction:end` when none remain. We therefore schedule the page
-    // reload only at a safe point, and ask the bridge (isolated world) to perform
-    // it via OUTIIIL_RELOAD_NOW. If a reload is refused (beforeunload), the update
-    // is already cached in the background and will apply on the next navigation.
+    // --- Coordination du rechargement (préservation des transactions en cours) ---
+
+    // Seul le monde MAIN sait si une Transaction est en cours. Transaction.js
+    // publie `window.__outiiilTransactionActive` et émet `outiiil:transaction:end`
+    // lorsqu'il n'en reste plus aucune. On planifie donc le rechargement de la page
+    // uniquement à un point sûr, et on demande au bridge (monde ISOLATED) de l'exécuter
+    // via OUTIIIL_RELOAD_NOW. Si un rechargement est refusé (beforeunload), la mise à jour
+    // est déjà en cache en arrière-plan et s'appliquera à la navigation suivante.
+
+    /**
+     * Version de mise à jour en attente d'application par rechargement de la page.
+     *
+     * @type {?string}
+     */
     let versionMiseAJourEnAttente = null;
+
+    /**
+     * Version pour laquelle une demande de rechargement (`OUTIIIL_RELOAD_NOW`) a déjà été envoyée au bridge.
+     *
+     * @type {?string}
+     */
     let rechargementDemandePour = null;
 
+    /**
+     * Demande au bridge d'afficher le toast signalant qu'une mise à jour est prête à être appliquée.
+     *
+     * @param {string} version - Numéro de la nouvelle version disponible.
+     * @returns {void}
+     */
     function afficherMiseAJourDisponibleBridge(version) {
         try {
             window.postMessage({ type: 'OUTIIIL_SHOW_PENDING', target: 'outiiil', version: version }, '*');
@@ -83,6 +125,12 @@
         }
     }
 
+    /**
+     * Demande au bridge de déclencher le rechargement réel de l'onglet pour activer la nouvelle version.
+     *
+     * @param {string} version - Numéro de la version en attente d'activation.
+     * @returns {void}
+     */
     function demanderRechargementBridge(version) {
         try {
             window.postMessage({ type: 'OUTIIIL_RELOAD_NOW', target: 'outiiil', version: version }, '*');
@@ -91,16 +139,30 @@
         }
     }
 
+    /**
+     * Déclenche le rechargement de la page uniquement lorsqu'aucune transaction Outiiil n'est active.
+     * Évite d'interrompre une écriture multi-étapes sur le forum en cours d'exécution.
+     *
+     * @returns {void}
+     */
     function rechargerAuPointSur() {
         if (!versionMiseAJourEnAttente) return;
+        // Différer le rechargement tant qu'une transaction forum est en cours
         if (window.__outiiilTransactionActive) {
-            return; // operation in progress: defer
+            return;
         }
-        if (rechargementDemandePour === versionMiseAJourEnAttente) return; // already requested
+        // Éviter d'envoyer plusieurs ordres de rechargement pour la même version
+        if (rechargementDemandePour === versionMiseAJourEnAttente) return;
         rechargementDemandePour = versionMiseAJourEnAttente;
         demanderRechargementBridge(versionMiseAJourEnAttente);
     }
 
+    /**
+     * Enregistre une nouvelle version disponible et tente un rechargement immédiat si aucun traitement critique n'est actif.
+     *
+     * @param {string} version - Numéro de la version disponible.
+     * @returns {void}
+     */
     function miseAJourDisponible(version) {
         if (!version || versionMiseAJourEnAttente === version) return;
         versionMiseAJourEnAttente = version;
@@ -109,7 +171,7 @@
         rechargerAuPointSur();
     }
 
-    // The background pushed a new version (relayed by the bridge).
+    // Écouter les notifications de mise à jour relayées par le bridge depuis le service worker
     window.addEventListener('message', function (event) {
         const data = event.data;
         if (!data || typeof data !== 'object' || data.target !== 'outiiil') return;
@@ -117,9 +179,18 @@
             miseAJourDisponible(data.version);
         }
     });
-    // Safe point reached after a transaction finished.
+
+    // Reprendre le rechargement différé dès la fin de la dernière transaction active
     window.addEventListener('outiiil:transaction:end', rechargerAuPointSur);
 
+    // --- Cache d'images et utilitaires RPC ---
+
+    /**
+     * Déduit le type MIME d'une image à partir de l'extension de son chemin relatif.
+     *
+     * @param {string} path - Chemin relatif du fichier image.
+     * @returns {string} Type MIME correspondant (`image/gif`, `image/jpeg`, `image/svg+xml` ou `image/png`).
+     */
     function getMimeType(path) {
         var lower = path.toLowerCase();
         if (lower.endsWith('.gif')) return 'image/gif';
@@ -128,9 +199,16 @@
         return 'image/png';
     }
 
-    // Retry helper for RPC calls to the service worker (background.js).
-    // The service worker may not be running yet on first load, so transient
-    // "RPC error: ..." failures should be retried.
+    /**
+     * Exécute un appel RPC avec réessais progressifs pour absorber le réveil initial du service worker.
+     *
+     * @async
+     * @param {function(): Promise<*>} fn - Fonction retournant la promesse de l'appel RPC à exécuter.
+     * @param {number} [maxRetries=5] - Nombre maximal de tentatives supplémentaires après l'essai initial.
+     * @param {number} [delayMs=500] - Délai de base en millisecondes multiplié par le numéro de tentative.
+     * @returns {Promise<*>} Résultat résolu de l'appel RPC.
+     * @throws {Error} Dernière erreur rencontrée si toutes les tentatives échouent.
+     */
     async function rpcWithRetry(fn, maxRetries, delayMs) {
         maxRetries = maxRetries || 5;
         delayMs = delayMs || 500;
@@ -142,6 +220,7 @@
             } catch (e) {
                 lastError = e;
                 if (attempt < maxRetries) {
+                    // Attente linéaire croissante pour laisser le temps au service worker MV3 de démarrer
                     var waitMs = delayMs * (attempt + 1);
                     await new Promise(function (r) { setTimeout(r, waitMs); });
                 }
@@ -150,6 +229,13 @@
         throw lastError;
     }
 
+    /**
+     * Charge les images mises en cache dans `chrome.storage.local` et génère des Blob URLs
+     * exposées sur `window.OUTIIIL_DYNAMIC_IMAGES` pour contourner les restrictions CSP/extension en production.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async function applyImagesFromCache() {
         try {
             var cached = await rpcWithRetry(function () {
@@ -160,6 +246,7 @@
                 return;
             }
 
+            // Convertir chaque data URL base64 en Blob URL afin de disposer d'URLs locales rapides pour le DOM
             var blobs = {};
             for (var [path, dataUrl] of Object.entries(images)) {
                 try {
@@ -176,25 +263,33 @@
         }
     }
 
+    // --- Initialisation du runtime ---
+
+    /**
+     * Orchestre l'initialisation précoce du runtime dynamique : envoi de la configuration toast,
+     * attente du bridge, chargement du cache d'images, vérification de mise à jour et détermination de `window.VERSION`.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async function initRuntime() {
-        // Ship the toast configuration to the bridge up front, before any status can
-        // arrive, so the bridge can render updates with the product's styling.
+        // Envoyer la configuration du toast au bridge dès le départ, avant qu'un statut
+        // n'arrive, afin que le bridge puisse afficher les mises à jour avec le style prévu.
         sendToastConfig();
 
-        // Wait for the bridge to be ready
+        // Attendre que le canal RPC avec le bridge soit prêt avant d'interroger le stockage ou le background
         try {
             await window.browserAPI._ready;
         } catch (e) {
             console.warn('[Outiiil] Browser API not ready, continuing with limited functionality:', e);
         }
 
-        // Load cached images
+        // Peupler window.OUTIIIL_DYNAMIC_IMAGES avant l'exécution des classes UI
         await applyImagesFromCache();
 
-        // Trigger an update check so the service worker is woken up and the latest
-        // cached runtime version is available. The returned `version` is the newest
-        // runtime the background has (either just downloaded, or already cached by
-        // its periodic timer).
+        // Déclencher une vérification de mise à jour afin de réveiller le service worker et
+        // récupérer la dernière version du runtime en cache. La `version` retournée correspond
+        // au runtime le plus récent détenu par le background (fraîchement téléchargé ou déjà mis en cache).
         var availableVersion = null;
         var blocked = false;
         try {
@@ -214,28 +309,21 @@
             console.warn('[Outiiil Runtime] CHECK_UPDATE failed:', e);
         }
 
-        // This running runtime's own version, baked into dist/runtime.js at build
-        // time. Compare it to the available version to decide whether the page is
-        // executing stale code. (NOT compared to the manifest version, which stays
-        // fixed at the installed bootstrapper's version and would loop forever.)
+        // Version propre du runtime en cours d'exécution, injectée dans dist/runtime.js lors du build.
+        // On la compare à la version disponible pour savoir si la page exécute un code périmé
+        // (et non à la version du manifest, qui reste figée sur le socle installé et bouclerait à l'infini).
         var runningVersion = window.__OUTIIIL_RUNTIME_VERSION;
         console.log('[Outiiil Runtime] running=' + runningVersion + ' available=' + availableVersion);
 
-        // If the running runtime matches the available version, we're good — proceed.
-        // If they differ, we may be running stale code OR the background may have just
-        // registered this exact runtime (e.g., after a socle reinstall). Check the stored
-        // version to distinguish these cases.
-        // Skip this check when the background has blocked the runtime (e.g., after a
-        // socle mismatch/rollback): the user script has been (or will be) unregistered,
-        // and the bridge handles showing the blocked toast. No reload should be
-        // triggered because the available version's socle is incompatible.
+        // Si le runtime en cours correspond à la version disponible, tout est à jour.
+        // S'ils diffèrent, soit la page exécute du code périmé, soit le background vient juste
+        // d'enregistrer ce runtime (ex. après réinstallation du socle) : on vérifie la version stockée.
+        // Ignorer ce contrôle si le background a bloqué le runtime (incompatibilité de socle / rollback) :
+        // le user script est désenregistré et le bridge affiche le toast de blocage sans rechargement.
         if (!blocked && runningVersion && availableVersion && runningVersion !== availableVersion) {
-            // Check whether the background just registered this exact runtime version.
-            // If the stored version matches the running version, the background is
-            // reporting a different version because it's the LATEST available one,
-            // not the one currently installed. This happens during socle reinstalls
-            // where the runtime was updated to a new version but the background check
-            // returned the latest from the registry.
+            // Vérifier si le background vient d'enregistrer exactement cette version du runtime.
+            // Si la version stockée correspond à la version exécutée, le background signale simplement
+            // la dernière version disponible du registre lors d'une réinstallation du socle.
             var storedVersion = null;
             try {
                 var storedResult = await rpcWithRetry(function () {
@@ -246,18 +334,15 @@
                 console.warn('[Outiiil Runtime] Failed to read stored version:', e);
             }
 
-            // If the stored version matches what's running, the background is simply
-            // reporting a newer available version (not an error). Only trigger reload
-            // if the stored version differs from both running and available, meaning
-            // the runtime is truly stale.
+            // Ne déclencher un rechargement que si la version stockée diffère à la fois de la version
+            // exécutée et de la version disponible, signe que le runtime actif est réellement périmé.
             if (storedVersion && storedVersion === runningVersion) {
                 console.log('[Outiiil Runtime] Running version matches stored version ' +
                     '(stored=' + storedVersion + '), background reports newer available=' +
                     availableVersion + '. Proceeding with current runtime.');
             } else {
-                // This page is running a stale runtime while a newer one is available.
-                // Schedule the reload at a safe point (never mid-transaction). After the
-                // reload, running === available, so this will not fire again.
+                // La page exécute un runtime périmé alors qu'une version plus récente est disponible :
+                // planifier le rechargement à un point sûr (jamais en pleine transaction).
                 console.log('[Outiiil Runtime] Running ' + runningVersion +
                     ' differs from available ' + availableVersion + ' -> update pending, will reload at a safe point');
                 miseAJourDisponible(availableVersion);
@@ -265,17 +350,16 @@
             }
         }
 
-        // Expose the current (available) version for the game logic.
-        // When blocked (e.g. after a rollback with socle mismatch), do NOT
-        // expose the rolled-back version — the running runtime is from the
-        // old/incompatible version and should report its own version.
+        // Exposer la version disponible courante pour la logique du jeu.
+        // En cas de blocage (ex. rollback avec socle incompatible), ne pas exposer la version
+        // rollbackée afin de ne pas masquer la version réellement exécutée.
         if (!blocked && availableVersion) {
             window.VERSION = availableVersion;
             console.log('[Outiiil Runtime] window.VERSION = ' + window.VERSION);
         }
 
-        // Fallback: read the version from background/storage if the check above did
-        // not yield one (e.g. transient RPC failure).
+        // Repli : lire la version depuis le background ou le stockage si la vérification ci-dessus
+        // n'en a pas fourni (ex. échec RPC transitoire).
         if (!window.VERSION) {
             try {
                 var info = await rpcWithRetry(function () {
@@ -296,18 +380,21 @@
                         console.log('[Outiiil Runtime] Version from storage: ' + window.VERSION);
                     }
                 } catch (e2) {
-                    // Ignore - main.js handles version detection
+                    // Ignorer : main.js applique son propre repli via manifest.json
                 }
             }
         }
     }
 
-    // Start initialization (non-blocking). Expose the promise so main.js can await it
-    // before reading window.VERSION (avoids a race where VERSION is read before the
-    // background has reported the runtime version).
+    /**
+     * Promesse globale d'initialisation du runtime dynamique, attendue par `main.js`
+     * avant de lire `window.VERSION` et d'initialiser les outils.
+     *
+     * @type {Promise<void>}
+     * @global
+     */
     window.__outiiil_runtime_init_promise = initRuntime().then(function () {
-        // Notify the bridge that initialization is complete so it can dismiss
-        // any pending "success" toast from a background update.
+        // Notifier le bridge que l'initialisation est terminée pour fermer un éventuel toast de succès en attente.
         try {
             window.postMessage({
                 type: 'OUTIIIL_RUNTIME_READY',

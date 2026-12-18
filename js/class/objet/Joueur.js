@@ -1,19 +1,36 @@
-/*
+/**
  * Joueur.js
- * Hraesvelg
- **********************************************************************/
+ * Définition de l'objet forum Joueur représentant un membre Fourmizzz.
+ */
 
 /**
- * Classe pour creer et gérer un joueur, conforme au framework ObjetForum.
- * Gère un chargement en deux temps : données forum, puis données via AJAX depuis Membre.php.
- * Conserve les anciennes méthodes pour la rétro-compatibilité.
+ * Classe pour créer et gérer un joueur, conforme au framework ObjetForum.
+ * Gère un chargement en deux temps : données forum, puis données via AJAX depuis Membre.php
+ * ou depuis l'export public Fourmizzz.
  *
  * @class Joueur
  * @extends {ObjetForum}
  */
 Utils.register(class Joueur extends ObjetForum {
+    /**
+     * Version logique métier de la classe Joueur.
+     * @static
+     * @type {string}
+     */
     static VERSION_LOGIQUE = '1.0';
+
+    /**
+     * Historique des emplacements de stockage forum du joueur.
+     * @static
+     * @type {Array<{section: string, lieu: string, visibilite: string}>}
+     */
     static LOCATION_HISTORY = [{ section: 'Membres Outiiil', lieu: 'titre', visibilite: 'caché' }];
+
+    /**
+     * Historique des jeux de classes de paramètres du joueur par version.
+     * @static
+     * @type {Array<Array<Function>>}
+     */
     static PARAMETRES_OBJET = [
         [
             Pseudo,
@@ -23,8 +40,19 @@ Utils.register(class Joueur extends ObjetForum {
             VersionExtension
         ]
     ];
-    static classeObjetsForumContenus = Recensement; // Un joueur peut contenir des objets Recensement
 
+    /**
+     * Classe des sous-objets stockés dans les messages du sujet du joueur.
+     * @static
+     * @type {Function}
+     */
+    static classeObjetsForumContenus = Recensement;
+
+    /**
+     * Liste des classes d'attributs associés au joueur.
+     * @static
+     * @type {Array<Function>}
+     */
     static ATTRIBUTS_OBJET = [
         Id,
         X,
@@ -66,30 +94,38 @@ Utils.register(class Joueur extends ObjetForum {
 
     /**
      * Détermine l'URL de base de l'API des exports publics en respectant le protocole du serveur.
-     * @returns {string}
+     * @static
      * @private
+     * @returns {string} URL de base des exports publics.
      */
     static #getExportBaseUrl() {
         return `${location.protocol}//${location.hostname}/api/exports`;
     }
 
     /**
-     * Envoie une requête au background via le bridge et attend la réponse.
-     * @param {string} type
-     * @param {Object} [payload={}]
-     * @returns {Promise<Object>}
+     * Envoie une requête au background via le bridge postMessage et attend la réponse.
+     * @static
      * @private
+     * @param {string} type - Type de message à transmettre au script de fond.
+     * @param {Object} [payload={}] - Données complémentaires jointes à la requête.
+     * @returns {Promise<Object>} Réponse renvoyée par le script de fond.
      */
     static #demanderExportAuBackground(type, payload = {}) {
+        // Identifiant unique permettant d'associer chaque réponse asynchrone à sa requête
         const requestId = `export_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`;
         const responseType = `${type}_RESPONSE`;
 
         return new Promise((resolve, reject) => {
+            // Délai maximal aligné sur le temps de récupération éventuelle d'un export volumineux
             const timeout = setTimeout(() => {
                 window.removeEventListener('message', onMessage);
                 reject(new Error(`Timeout lors de la requête background ${type}`));
             }, 65000);
 
+            /**
+             * Filtre les messages window entrants pour ne traiter que la réponse attendue.
+             * @param {MessageEvent} event - Événement de message reçu.
+             */
             function onMessage(event) {
                 const data = event.data;
                 if (!data || data.target !== 'outiiil' || data.type !== responseType || data.requestId !== requestId) {
@@ -113,8 +149,10 @@ Utils.register(class Joueur extends ObjetForum {
 
     /**
      * Récupère les données exportées d'un joueur spécifique depuis le background.
-     * @param {string} pseudo
-     * @returns {Promise<Object|null>}
+     * @static
+     * @async
+     * @param {string} pseudo - Pseudo du joueur recherché.
+     * @returns {Promise<Object|null>} Données exportées du joueur, ou `null` en cas d'absence ou d'erreur.
      */
     static async recupererExportJoueur(pseudo) {
         if (!pseudo) return null;
@@ -142,6 +180,7 @@ Utils.register(class Joueur extends ObjetForum {
     /**
      * Charge les données du joueur depuis sa page Membre.php ou depuis l'export public Fourmizzz
      * selon le flag `utiliserExport` (la requête page est systématiquement utilisée pour le joueur courant).
+     * @async
      * @param {boolean} [forcer=false] - Si true, autorise l'écrasement des données fournies à la création.
      * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
@@ -162,6 +201,7 @@ Utils.register(class Joueur extends ObjetForum {
 
     /**
      * Charge les données du joueur via une requête AJAX vers sa page Membre.php.
+     * @async
      * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
     async chargerDonneesMembreParRequetePage() {
@@ -211,6 +251,7 @@ Utils.register(class Joueur extends ObjetForum {
 
     /**
      * Charge les données du joueur depuis l'export public Fourmizzz le plus récent.
+     * @async
      * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
     async chargerDonneesMembreDepuisExport() {
@@ -252,6 +293,8 @@ Utils.register(class Joueur extends ObjetForum {
     /**
      * Complète le processus de rafraîchissement en chargeant les données spécifiques au joueur
      * qui ne sont pas sur le forum (page membre, constructions, recherches).
+     * @override
+     * @async
      * @returns {Promise<boolean>} Vrai si le chargement complémentaire a réussi.
      */
     async completerRafraichissement() {
@@ -358,10 +401,16 @@ Utils.register(class Joueur extends ObjetForum {
         return true;
     }
 
+    /**
+     * Charge le rang d'alliance du joueur depuis la page Membres de Fourmizzz (requête xajax).
+     * @async
+     * @returns {Promise<boolean>} Vrai si le rang a été trouvé et écrit.
+     */
     async chargerRang() {
         const pseudo = await this.lire('Pseudo');
         if (!pseudo) return false;
         try {
+            // Requête xajax récupérant le tableau HTML des membres encapsulé dans du XML
             const data = await $j.ajax({
                 type: "post",
                 url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Membres",
@@ -373,13 +422,14 @@ Utils.register(class Joueur extends ObjetForum {
                 }
             });
 
-            // Analyse standard du XML via DOMParser pour extraire proprement le CDATA.
+            // Analyse standard du XML via DOMParser pour extraire proprement le CDATA
             const xmlDoc = new DOMParser().parseFromString(data, "text/xml");
             const allianceCmd = xmlDoc.querySelector("cmd[t='alliance']");
             const htmlContent = allianceCmd.textContent;
 
             const doc = $j("<div/>").html(htmlContent);
             const table = doc.find("#tabMembresAlliance");
+            // Repérage dynamique des colonnes Pseudo et Rang avec valeurs de repli historiques
             let pseudoIdx = -1;
             let rangIdx = -1;
             table.find("tr").each((idx, tr) => {
@@ -393,6 +443,7 @@ Utils.register(class Joueur extends ObjetForum {
             });
             if (pseudoIdx === -1) pseudoIdx = 3;
             if (rangIdx === -1) rangIdx = 2;
+            // Recherche de la ligne correspondant exactement au pseudo du joueur
             let rangTrouve = null;
             table.find("tbody tr, tr").each((idx, tr) => {
                 const tds = $j(tr).find("td");
@@ -412,10 +463,16 @@ Utils.register(class Joueur extends ObjetForum {
         return false;
     }
 
+    /**
+     * Charge les permissions Fourmizzz associées au rang du joueur depuis la configuration d'alliance.
+     * @async
+     * @returns {Promise<boolean>} Vrai si la table des droits a été lue et enregistrée.
+     */
     async chargerDroitsFourmizzz() {
         const rang = await this.lire('Rang');
         if (!rang) return false;
         try {
+            // Requête xajax retournant la configuration des rangs et de leurs droits
             const data = await $j.ajax({
                 type: "post",
                 url: "https://" + Utils.serveur + ".fourmizzz.fr/alliance.php?Options",
@@ -427,7 +484,7 @@ Utils.register(class Joueur extends ObjetForum {
                 }
             });
 
-            // Analyse standard du XML via DOMParser pour extraire proprement le CDATA.
+            // Analyse standard du XML via DOMParser pour extraire proprement le CDATA
             const xmlDoc = new DOMParser().parseFromString(data, "text/xml");
             const allianceCmd = xmlDoc.querySelector("cmd[t='alliance']");
             const htmlContent = allianceCmd.textContent;
@@ -437,6 +494,7 @@ Utils.register(class Joueur extends ObjetForum {
             const headerTr = table.find("tr").eq(2);
             const headerCells = headerTr.find("td, th");
             let droitsActuels = await this.lire('Droits Fourmizzz');
+            // Association entre chaque clé de droit attendue et son index de colonne dans le tableau
             const colMap = {};
             headerCells.each((cIdx, cell) => {
                 const text = $j(cell).text().trim().toLowerCase();
@@ -446,6 +504,7 @@ Utils.register(class Joueur extends ObjetForum {
                     }
                 }
             });
+            // Recherche de la ligne correspondant au nom exact du rang (sans se fier au sous-titre)
             let targetTr = null;
             table.find("tr").each((idx, tr) => {
                 const strong = $j(tr).find("td strong").first();
@@ -457,17 +516,14 @@ Utils.register(class Joueur extends ObjetForum {
                     }
                 }
             });
+            // La présence d'une icône <img> dans la cellule indique que le droit est accordé
             if (targetTr) {
                 const tds = targetTr.find("td");
                 for (const key in colMap) {
                     const colIdx = colMap[key];
                     const td = $j(tds[colIdx]);
                     const img = td.find("img");
-                    if (img.length) {
-                        droitsActuels[key] = true;
-                    } else {
-                        droitsActuels[key] = false;
-                    }
+                    droitsActuels[key] = img.length > 0;
                 }
             }
             await this.ecrire('Droits Fourmizzz', droitsActuels);
@@ -481,6 +537,7 @@ Utils.register(class Joueur extends ObjetForum {
     /**
      * Charge les données du joueur courant en extrayant son pseudo de la page,
      * puis lance le chargement complet de ses informations.
+     * @async
      * @returns {Promise<boolean>} Vrai si le chargement a réussi.
      */
     async chargerJoueurCourant() {
@@ -496,7 +553,8 @@ Utils.register(class Joueur extends ObjetForum {
 
     /**
      * Effectue un recensement complet du joueur et l'enregistre sur le forum.
-     * @returns {Promise<Boolean>} Vrai si le recensement a été effectué et enregistré avec succès.
+     * @async
+     * @returns {Promise<boolean>} Vrai si le recensement a été effectué et enregistré avec succès.
      */
     async effectuerRecensement() {
 
@@ -586,30 +644,58 @@ Utils.register(class Joueur extends ObjetForum {
         }
     }
 
+    /**
+     * Indique si cette instance correspond au joueur actuellement connecté.
+     * Si l'objet est chargé depuis le forum (`idSujet` présent), met à jour la référence globale `monProfilJoueur`.
+     * @async
+     * @returns {Promise<boolean>} Vrai si le pseudo correspond au profil courant.
+     */
     async estJoueurCourant() {
         const estCourant = await this.lire('Pseudo') == await monProfilJoueur.lire('Pseudo');
-        if (estCourant && this.idSujet) { //S'assurer que le chargement inclu bien le forum
+        if (estCourant && this.idSujet) { // S'assurer que le chargement inclut bien le forum
             monProfilJoueur = this;
         }
         return estCourant;
     }
 
+    /**
+     * Indique si ce joueur est attaquable par le joueur courant selon la règle des 50% à 300% du terrain de chasse.
+     * @async
+     * @returns {Promise<boolean>} Vrai si le terrain de chasse du joueur est dans la plage attaquable.
+     */
     async estAttaquable() {
         return await this.lire('Terrain de Chasse') >= ((Utils.terrain * 0.5) + 1) && await this.lire('Terrain de Chasse') <= ((Utils.terrain * 3) - 1);
     }
 
+    /**
+     * Indique si ce joueur peut attaquer le joueur courant selon la règle des 50% à 300% de son terrain de chasse.
+     * @async
+     * @returns {Promise<boolean>} Vrai si le terrain du joueur courant est dans la plage attaquable par ce joueur.
+     */
     async estAttaquant() {
         return ((await this.lire('Terrain de Chasse') * 0.5) + 1) <= Utils.terrain && ((await this.lire('Terrain de Chasse') * 3) - 1) >= Utils.terrain;
     }
 
+    /**
+     * Calcule le temps de ponte (TDP) cumulé du joueur (Étable, Cocon et recherche associée).
+     * @async
+     * @returns {Promise<number>} Somme des niveaux impactant la vitesse de ponte.
+     */
     async getTDP() {
         const constr = await this.lire('Niveaux Constructions');
         const rech = await this.lire('Niveaux Recherches');
         return constr[3] + constr[4] + rech[0];
     }
 
+    /**
+     * Calcule le temps de trajet aller (en secondes) entre ce joueur et les coordonnées cibles.
+     * @async
+     * @param {number|Promise<number>} [x=monProfilJoueur.lire('X')] - Coordonnée X cible.
+     * @param {number|Promise<number>} [y=monProfilJoueur.lire('Y')] - Coordonnée Y cible.
+     * @returns {Promise<number>} Temps de trajet arrondi à la seconde supérieure, ou `Infinity` si les coordonnées sont absentes.
+     */
     async getTempsParcours(x = monProfilJoueur.lire('X'), y = monProfilJoueur.lire('Y')) {
-        // Resolve coords if they are promises
+        // Résolution des coordonnées si elles sont passées sous forme de promesses
         const targetX = x instanceof Promise ? await x : x;
         const targetY = y instanceof Promise ? await y : y;
 
@@ -625,6 +711,12 @@ Utils.register(class Joueur extends ObjetForum {
         return Math.ceil(Math.pow(0.9, nivRech[6]) * 637200 * (1 - Math.exp(-(Math.sqrt(Math.pow(targetX - selfX, 2) + Math.pow(targetY - selfY, 2)) / 350))));
     }
 
+    /**
+     * Calcule le temps de trajet aller (en secondes) entre ce joueur et un autre joueur.
+     * @async
+     * @param {Joueur} joueur - Joueur cible.
+     * @returns {Promise<number>} Temps de trajet arrondi à la seconde supérieure, ou `Infinity` si les coordonnées sont absentes.
+     */
     async getTempsParcours2(joueur) {
         const selfX = await this.lire('X');
         const selfY = await this.lire('Y');
@@ -640,11 +732,21 @@ Utils.register(class Joueur extends ObjetForum {
         return Math.ceil(Math.pow(0.9, nivRech[6]) * 637200 * (1 - Math.exp(-(Math.sqrt(Math.pow(targetX - selfX, 2) + Math.pow(targetY - selfY, 2)) / 350))));
     }
 
+    /**
+     * Retourne le lien HTML vers la page profil Fourmizzz du joueur, sauf pour les libellés génériques.
+     * @async
+     * @returns {Promise<string>} Balise HTML `<a>` ou pseudo brut.
+     */
     async getLienFourmizzz() {
         const p = await this.lire('Pseudo');
         return p != "Vous" || p != "Ennemie" ? `<a href="Membre.php?Pseudo=${p}" class='o_lien'>${p}</a>` : p;
     }
 
+    /**
+     * Calcule le nombre de secondes à attendre pour que l'arrivée d'un trajet tombe sur la minute pleine suivante.
+     * @async
+     * @returns {Promise<number>} Délai d'attente en secondes.
+     */
     async attenteSynchro() {
         const time = await this.getTempsParcours();
         return 60 - (moment().add(time, 's').seconds() % 60);
@@ -654,7 +756,8 @@ Utils.register(class Joueur extends ObjetForum {
      * Charge les niveaux de construction.
      * Si l'argument html est fourni, il est utilisé pour le parsing.
      * Sinon, tente de charger depuis le localStorage ou via une requête AJAX si nécessaire.
-     * @param {string} [html=null] - Contenu HTML de la page construction.php.
+     * @async
+     * @param {string|null} [html=null] - Contenu HTML de la page construction.php.
      * @returns {Promise<boolean>} Vrai si le chargement a réussi ou n'était pas nécessaire.
      */
     async chargerConstruction(html = null) {
@@ -718,7 +821,8 @@ Utils.register(class Joueur extends ObjetForum {
      * Charge les niveaux de recherche.
      * Si l'argument html est fourni, il est utilisé pour le parsing.
      * Sinon, tente de charger depuis le localStorage ou via une requête AJAX si nécessaire.
-     * @param {string} [html=null] - Contenu HTML de la page laboratoire.php.
+     * @async
+     * @param {string|null} [html=null] - Contenu HTML de la page laboratoire.php.
      * @returns {Promise<boolean>} Vrai si le chargement a réussi ou n'était pas nécessaire.
      */
     async chargerRecherche(html = null) {
@@ -776,13 +880,15 @@ Utils.register(class Joueur extends ObjetForum {
         return true;
     }
     /**
-    *
-    */
+     * Récupère l'historique d'évolution du joueur depuis outiiil.fr, génère le graphique Highcharts
+     * dans le conteneur ciblé et affiche le tableau d'historique des alliances.
+     * @param {string} id - Identifiant DOM du conteneur du graphique.
+     */
     getHistorique(id) {
         $j.get("http://outiiil.fr/fzzz/" + Utils.serveur + "/player/" + $j("a[href^='commerce.php?ID=']").attr("href").match(/\d+/g)[0], (data) => {
-            // Creation du graphique
+            // Création du graphique d'évolution (terrain, fourmilière, technologie, statuts)
             let histoAlliance = new Array(), histoDate = new Array(), donnees = JSON.parse(data);
-            let chart = new Highcharts.Chart({
+            new Highcharts.Chart({
                 chart: {
                     renderTo: id,
                     type: "spline",
@@ -837,6 +943,7 @@ Utils.register(class Joueur extends ObjetForum {
                     { name: "Vacance", color: "#013ADF", visible: false }
                 ]
             });
+            /** @sequence Changer la plage temporelle du graphique du joueur */
             $j("span[id^=o_selectHisto]").click((e) => {
                 let chart = $j("#o_chartJoueur").highcharts(), histo = $j(e.currentTarget).attr("data");
                 $j("span[id^=o_selectHisto]").removeClass("active");
@@ -849,12 +956,12 @@ Utils.register(class Joueur extends ObjetForum {
                 $j("#o_bouton_range span.active").addClass("ligne_paire");
                 $j("#o_bouton_range span:not(.active)").removeClass("ligne_paire");
             });
-            // ajout d'un tableau pour l'historique des alliance
+            // Construction du tableau récapitulatif des périodes par alliance
             if (histoDate.length) {
-                let html = "", ligne = "", i = 0, nbJour = 0, cDate = moment(histoDate[0]), cTeam = histoAlliance[0], fDate = moment(cDate);
-                while (!moment().isSame(cDate, "day")) { // tant qu'on est pas arrivé à aujourd'hui
-                    if (moment(histoDate[i]).isSame(cDate, "day")) { // si les dates sont continue
-                        if (cTeam != histoAlliance[i]) { // si on a changé d'alli
+                let html = "", i = 0, nbJour = 0, cDate = moment(histoDate[0]), cTeam = histoAlliance[0], fDate = moment(cDate);
+                while (!moment().isSame(cDate, "day")) { // Tant qu'on n'est pas arrivé à aujourd'hui
+                    if (moment(histoDate[i]).isSame(cDate, "day")) { // Si les dates sont continues
+                        if (cTeam != histoAlliance[i]) { // En cas de changement d'alliance
                             html += `<tr><td class='left'>${fDate.format("DD/MM/YYYY")} -> ${cDate.format("DD/MM/YYYY")} (${(nbJour > 1 ? nbJour + " jours" : nbJour + " jour")})</td><td class='centre'>${cTeam != "0" ? `<a href='/classementAlliance.php?alliance=${cTeam}'>${cTeam}` : "Sans alliance"}</a></td></tr>`;
                             nbJour = 1;
                             cTeam = histoAlliance[i];
@@ -872,16 +979,22 @@ Utils.register(class Joueur extends ObjetForum {
             }
         });
     }
+
     /**
-    *
-    */
-    async getLigneRadar(radar, id, indice) { // Make method async
-        const pseudoParam = await this.lire('Pseudo'); // Get the raw return value
+     * Ajoute la ligne HTML du joueur dans le tableau du radar et attache son bouton d'actualisation et ses infobulles.
+     * @async
+     * @param {BoiteRadar} radar - Instance du radar propriétaire de la ligne.
+     * @param {string} id - Sélecteur jQuery du tableau/corps cible.
+     * @param {number} indice - Indice numérique de la ligne dans le radar.
+     */
+    async getLigneRadar(radar, id, indice) {
+        const pseudoParam = await this.lire('Pseudo');
         const pseudo = (typeof pseudoParam === 'object' && pseudoParam !== null && pseudoParam.hasOwnProperty('valeur')) ? pseudoParam.valeur : pseudoParam;
         let enVacances = await this.lire('Activité') === 'vacances';
         let cellTerrain = await this.estAttaquable() ? `<a class="gras ${enVacances ? "blue_light" : ""} href="/ennemie.php?Attaquer=${await this.lire('Id')}&lieu=1">${numeral(await this.lire('Terrain de Chasse')).format()}</a>` : `<span ${enVacances ? `class="blue_light" title="En vacances"` : ""}>${numeral(await this.lire('Terrain de Chasse')).format()}</span>`;
         $j(id).append(`<tr id="o_item_${indice}" class="lien"><td><a id="o_maj_${await this.lire('Id')}" class='o_actualiser' href=""><img src="${IMG_ACTUALISER}" alt="grade" height="20"/></a></td><td id="o_nom_${await this.lire('Id')}" class="left" title=""><a class="gras ${enVacances ? "blue_light" : ""}" href="Membre.php?Pseudo=${pseudo}">${pseudo}</a></td><td id="o_terrain_${await this.lire('Id')}" class="right reduce" title="">${cellTerrain}</td></tr>`);
-        // event
+        // Attachement de l'actualisation unitaire sur le bouton de rafraîchissement
+        /** @sequence Actualiser les données du joueur depuis la ligne du radar */
         $j("#o_maj_" + await this.lire('Id')).click(async (e) => {
             console.log(`[Joueur.getLigneRadar] Clic sur le bouton de rafraîchissement pour joueur: ${pseudo}, ID: ${await this.lire('Id')}`);
             e.preventDefault(); // Empêche le rechargement de la page
@@ -891,11 +1004,11 @@ Utils.register(class Joueur extends ObjetForum {
 
                 if (await this.chargerDonneesMembre(true)) {
                     console.log(`[Joueur.getLigneRadar] chargerDonneesMembre réussi pour ${pseudo}. Nouveau terrain: ${await this.lire('Terrain de Chasse')}, Nouvel état: ${await this.lire('Activité')}`);
-                    // si il y une différence de terrain
+                    // Calcul de la variation de terrain de chasse depuis le dernier affichage
                     let diff = await this.lire('Terrain de Chasse') - oldTerrain;
                     let enVacances = await this.lire('Activité') === 'vacances';
                     let cellTerrain = await this.estAttaquable() ? `<a class="gras ${enVacances ? "blue_light" : ""} href="/ennemie.php?Attaquer=${await this.lire('Id')}&lieu=1">${numeral(await this.lire('Terrain de Chasse')).format()}</a>` : `<span ${enVacances ? `class="blue_light" title="En vacances"` : ""}>${numeral(await this.lire('Terrain de Chasse')).format()}</span>`;
-                    // si le joueur est sortie de MV ou si il a mis le MV
+                    // Mise à jour visuelle si le joueur est entré ou sorti du mode vacances
                     if (oldEtat != await this.lire('Activité')) {
                         console.log(`[Joueur.getLigneRadar] Changement de statut pour ${pseudo}. Ancien état: ${oldEtat}, Nouvel état: ${await this.lire('Activité')}`);
                         $j("#o_terrain_" + await this.lire('Id')).html(cellTerrain);
@@ -905,6 +1018,7 @@ Utils.register(class Joueur extends ObjetForum {
                             $j("#o_nom_" + await this.lire('Id') + " a").removeClass("blue_light");
                         bSave = true;
                     }
+                    // Mise en évidence et infobulle temporaire si le terrain a évolué
                     if (diff) {
                         console.log(`[Joueur.getLigneRadar] Différence de terrain pour ${pseudo}. Diff: ${diff}`);
                         $j("#o_terrain_" + await this.lire('Id'))
@@ -933,9 +1047,9 @@ Utils.register(class Joueur extends ObjetForum {
             }
             return false; // Assure que l'événement ne se propage pas et que le navigateur ne suit pas le lien
         });
-        // tooltip vacance...
+        // Infobulle d'état vacances sur la cellule terrain
         $j("#o_terrain_" + await this.lire('Id')).tooltip({ position: { my: "left+10 center", at: "right center" }, tooltipClass: "warning-tooltip" });
-        // creation du tooltip sur les joueurs pour avoir le temps de trajet
+        // Création de l'infobulle affichant le temps de trajet et l'heure de retour sur le nom du joueur
         $j("#o_nom_" + await this.lire('Id')).tooltip({
             position: { my: "left+10 bottom", at: "right center" },
             content: async (callback) => {
@@ -945,7 +1059,7 @@ Utils.register(class Joueur extends ObjetForum {
                     const contentHtml = `<table><tr><td>Temps de trajet</td><td class="right">${Utils.intToTime(tempsParcours)}</td></tr><td>Retour le</td><td class="right">${moment().add(tempsParcours, 's').format("D MMM à HH[h]mm[m]ss[s]")}</td><tr></tr></table>`;
                     callback(contentHtml);
                 } else {
-                    console.warn(`[Joueur.getLigneRadar] Joueur ${pseudo} not found in radar.joueurs for content. Displaying NC.`);
+                    console.warn(`[Joueur.getLigneRadar] Joueur ${pseudo} introuvable dans radar.joueurs pour le contenu de l'infobulle. Affichage de NC.`);
                     callback("NC");
                 }
             },
@@ -953,9 +1067,13 @@ Utils.register(class Joueur extends ObjetForum {
             tooltipClass: "warning-tooltip ui-tooltip-right"
         });
     }
+
     /**
-    *
-    */
+     * Recherche des joueurs correspondant à la requête via la page de classement des alliances.
+     * @static
+     * @param {string} elt - Terme de recherche (pseudo partiel ou complet).
+     * @returns {jqXHR} Promesse AJAX contenant la réponse HTML de recherche.
+     */
     static rechercher(elt) {
         return $j.ajax({
             type: "post",
@@ -967,11 +1085,13 @@ Utils.register(class Joueur extends ObjetForum {
             }
         });
     }
+
     /**
      * Surcharge pour gérer la visibilité dynamique du Rang si le Grade est présent.
-     * @param {Array<String>} liste - Liste des noms de colonnes.
-     * @returns {Object} Propriétés d'affichage.
      * @static
+     * @override
+     * @param {string[]} liste - Liste des noms de colonnes.
+     * @returns {Object} Propriétés d'affichage.
      */
     static recupererProprietesAffichage(liste) {
         const proprietes = super.recupererProprietesAffichage(liste);
@@ -980,4 +1100,4 @@ Utils.register(class Joueur extends ObjetForum {
         }
         return proprietes;
     }
-})
+});

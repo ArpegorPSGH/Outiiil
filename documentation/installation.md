@@ -176,7 +176,7 @@ Cette procédure convient aux **contributeurs** et **développeurs**. Elle part 
 
 ---
 
-## 6. Dépannage fréquent
+## 5. Dépannage fréquent
 
 ### L'extension ne s'affiche pas sur fourmizzz.fr
 

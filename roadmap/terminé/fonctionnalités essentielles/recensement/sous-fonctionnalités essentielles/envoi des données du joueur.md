@@ -30,7 +30,7 @@ Permettre à chaque joueur de partager toutes ses données avec l'alliance en un
     g.  Envoyer le message formaté sur le sujet du forum du joueur (`forumManager.envoyerMessage`).
     h.  Afficher un feedback visuel (indicateur de chargement, désactivation/réactivation du bouton) pendant l'exécution.
     i.  Afficher une notification (`$.toast`) une fois l'opération terminée.
-4.  Déplacer la logique et le bouton de `js/boite/ComptePlus.js` vers `js/page/Alliance.js` pour une meilleure contextualisation.
+4.  Déplacer la logique et le bouton de `js/autre/ComptePlus.js` vers `js/page/Alliance.js` pour une meilleure contextualisation.
 5.  Ajuster le style du bouton pour qu'il s'intègre visuellement avec les autres boutons DataTables (`dt-button`, styles CSS spécifiques pour la taille et l'espacement).
 6.  Implémenter la logique dans `js/page/Forum.js` (`verifierSujetMembre`) pour vérifier l'existence du sujet membre et mettre à jour `monProfilJoueur.sujetForum`.
 7.  Utiliser `verifierSujetMembre` dans `js/page/Alliance.js` pour conditionner l'affichage du bouton "Recensement".
@@ -63,7 +63,7 @@ Permettre à chaque joueur de partager toutes ses données avec l'alliance en un
     *   Vérifier que le bouton "Recensement" s'affiche et que le tableau des membres s'initialise correctement avec les colonnes supplémentaires liées au recensement si elles existent.
 
 ## Avancement
-La logique principale de récupération des données (unités via AJAX, ressources/ouvrières/niveaux via Utils et monProfil), le formatage du message et l'envoi du message sur le sujet du forum sont implémentés et fonctionnels. Cette logique a été déplacée de `js/boite/ComptePlus.js` vers `js/page/Alliance.js`.
+La logique principale de récupération des données (unités via AJAX, ressources/ouvrières/niveaux via Utils et monProfil), le formatage du message et l'envoi du message sur le sujet du forum sont implémentés et fonctionnels. Cette logique a été déplacée de `js/autre/ComptePlus.js` vers `js/page/Alliance.js`.
 
 Le bouton "Recensement" est ajouté sur la page membres de l'alliance avec le style correct et positionné entre les boutons "Actualiser l'alliance" et "Colonne". Son affichage est maintenant conditionné par l'existence du sujet membre du joueur dans la section configurée. Le feedback visuel (chargement) est implémenté. La vérification et mise à jour automatique des IDs forum est implémentée dans `js/page/Forum.js`, ainsi que la fonction `verifierSujetMembre` utilisée pour conditionner l'affichage.
 

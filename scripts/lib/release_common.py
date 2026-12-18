@@ -79,7 +79,7 @@ def run_cmd(cmd, cwd=None, check=True):
 
 
 def compare_versions(v1, v2):
-    """Compare two version strings. Returns 1 if v1 > v2, 0 if equal, -1 if v1 < v2."""
+    """Compare deux chaînes de version. Retourne 1 si v1 > v2, 0 si égal, -1 si v1 < v2."""
     if not v1 or not v2:
         return 0
     parts1 = [int(x) for x in str(v1).split('.')]
@@ -96,11 +96,12 @@ def compare_versions(v1, v2):
 
 
 def normalize_js(code):
-    """Normalize JavaScript code by removing comments, excess whitespace, and semicolons.
+    """Normalise le code JavaScript en supprimant les commentaires, les espaces
+    superflus et les points-virgules.
 
-    This is the same normalization used in build_bundle.py's compute_socle_hash,
-    ensuring that cosmetic changes don't trigger false-positive socle hash mismatches
-    or false 'socle changed' detections in verifier_socle_a_changer.
+    C'est la même normalisation que celle de compute_socle_hash de
+    build_bundle.py, garantissant que les changements cosmétiques ne
+    déclenchent pas de fausses correspondances de hash socle.
     """
     # --- Remove multi-line comments /* ... */ ---
     code = re.sub(r'/\*.*?\*/', ' ', code, flags=re.DOTALL)
@@ -152,12 +153,13 @@ def normalize_js(code):
 
 
 def normalize_manifest(data):
-    """Normalize manifest.json bytes for comparison/hashing.
+    """Normalise les octets de manifest.json pour la comparaison/hachage.
 
-    Applies: version → "0.0.0", icon path normalization (any prefix/icons/X → icons/X),
-    deterministic JSON serialization (sorted keys, ASCII disabled).
-    This ensures that version bumps, formatting, and icon path differences don't
-    affect the socle hash or trigger false-positives in verifier_socle_a_changer.
+    Applique : version → "0.0.0", normalisation des chemins d'icônes
+    (tout préfixe/icons/X → icons/X), sérialisation JSON déterministe
+    (clés triées, ASCII désactivé). Garantit que les changements de version,
+    de format et les différences de chemins d'icônes n'affectent pas le
+    hash du socle ni ne déclenchent de faux positifs dans verifier_socle_a_changer.
     """
     manifest_obj = json.loads(data.decode("utf-8"))
     manifest_obj["version"] = "0.0.0"
@@ -177,12 +179,12 @@ def normalize_manifest(data):
 
 
 def _normalize_icon_path(value):
-    """Normalize an icon path to canonical form, regardless of directory prefix.
+    """Normalise un chemin d'icône à la forme canonique, quel que soit le préfixe de répertoire.
 
-    Handles any path ending in /icons/<filename> → icons/<filename>, or
-    /images/<filename> → <filename>. Returns None if the value is not an icon path.
-    Only normalizes paths ending with a recognized image extension to avoid
-    corrupting glob patterns (e.g. "images/*") or URLs.
+    Gère tout chemin se terminant par /icons/<fichier> → icons/<fichier>, ou
+    /images/<fichier> → <fichier>. Retourne None si la valeur n'est pas un chemin d'icône.
+    Ne normalise que les chemins se terminant par une extension d'image reconnue
+    pour éviter de corrompre les motifs glob (ex. "images/*") ou les URL.
     """
     if not isinstance(value, str):
         return None
@@ -205,8 +207,8 @@ def _normalize_icon_path(value):
 
 
 def get_latest_github_release_version(owner, repo):
-    """Fetch the latest release version from GitHub API.
-    Returns (version, error). version is None on failure."""
+    """Récupère la dernière version de release depuis l'API GitHub.
+    Retourne (version, error). version est None en cas d'échec."""
     api_url = f'https://api.github.com/repos/{owner}/{repo}/releases/latest'
     try:
         req = urllib.request.Request(api_url, headers={'Accept': 'application/vnd.github+json', 'User-Agent': 'release_common.py'})
@@ -223,8 +225,8 @@ def get_latest_github_release_version(owner, repo):
 
 
 def get_repo_owner_repo(remote_url):
-    """Extract (owner, repo) from a git remote URL.
-    Handles https://github.com/owner/repo.git and git@github.com:owner/repo.git."""
+    """Extrait (owner, repo) depuis une URL Git de remote.
+    Gère https://github.com/owner/repo.git et git@github.com:owner/repo.git."""
     m = re.match(r'https://github\.com/([^/]+)/([^/]+?)(?:\.git)?(?:/.*)?$', remote_url)
     if m:
         return m.group(1), m.group(2)
@@ -235,9 +237,9 @@ def get_repo_owner_repo(remote_url):
 
 
 def get_changed_files_since_tag(tag=None):
-    """Returns list of changed files since the given git tag.
-    If tag is None, uses the latest local tag (git describe --tags --abbrev=0).
-    Returns (tag, changed_files_list) or (None, []) if no tag found."""
+    """Retourne la liste des fichiers modifiés depuis le tag Git donné.
+    Si tag est None, utilise le dernier tag local (git describe --tags --abbrev=0).
+    Retourne (tag, changed_files_list) ou (None, []) si aucun tag trouvé."""
     if tag is None:
         tag = run_cmd("git describe --tags --abbrev=0", check=False)
     if not tag:
@@ -964,14 +966,14 @@ def cleanup_test(base_dir):
 # --------------------------------------------------------------------------- #
 
 def get_file_from_commit(commit_sha, file_path):
-    """Read a file's content from a specific git commit or tree-ish.
+    """Lit le contenu d'un fichier depuis un commit Git spécifique (ou tree-ish).
 
     Args:
-        commit_sha : str — commit SHA or tree-ish (e.g. 'origin/release')
-        file_path  : str — relative path within the repo (e.g. 'dist/version.json')
+        commit_sha : str — commit SHA ou tree-ish (ex. 'origin/release')
+        file_path  : str — chemin relatif dans le dépôt (ex. 'dist/version.json')
 
     Returns:
-        File content as a string, or None if the file doesn't exist at that commit.
+        Contenu du fichier en chaîne, ou None si le fichier n'existe pas à ce commit.
     """
     result = run_cmd(f'git show {commit_sha}:{file_path}', check=False)
     if not result:
@@ -980,11 +982,11 @@ def get_file_from_commit(commit_sha, file_path):
 
 
 def delete_github_release(owner, repo, version):
-    """Delete a GitHub release and its git tag by tag name.
+    """Supprime une release GitHub et son tag Git par nom de version.
 
-    Tries `gh` CLI first (which handles auth automatically), then falls back to
-    the GitHub REST API with a GITHUB_TOKEN environment variable.
-    Returns (deleted_release, deleted_tag) booleans.
+    Essaye d'abord la CLI `gh` (qui gère l'authentification automatiquement),
+    puis revient à l'API REST GitHub avec la variable d'environnement GITHUB_TOKEN.
+    Retourne (deleted_release, deleted_tag) booléens.
     """
     deleted_release = False
     deleted_tag = False

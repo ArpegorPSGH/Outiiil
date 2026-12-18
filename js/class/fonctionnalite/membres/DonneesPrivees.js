@@ -1,11 +1,24 @@
+/**
+ * DonneesPrivees.js
+ * Fonctionnalité d'alliance pour la mise à jour de la colonne Grade dans le tableau des membres.
+ */
+/**
+ * Fonctionnalité d'alliance : Mise à jour de la colonne Grade dans le tableau des membres de l'alliance.
+ *
+ * @class DonneesPrivees
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class DonneesPrivees extends FonctionnaliteAlliance {
     /**
-     * @property {string[]} ABREVIATIONS_HISTORY - Historique des abréviations
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
      */
     static ABREVIATIONS_HISTORY = ['DPR'];
 
     /**
      * Exécute la fonctionnalité.
+     * @override
      * @async
      * @returns {Promise<void>}
      */

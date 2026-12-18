@@ -1,35 +1,62 @@
 /*
  * Description.js
- * Hraesvelg
+ * Page d'extension pour /classementAlliance.php?alliance= (totaux, tri, historique et radar d'alliance).
  **********************************************************************/
 
 /**
-* Classe de fonction pour la page /classementAlliance.php?alliance=?.
-*
-* @class Description
-* @constructor
-*/
+ * Classe de page pour `/classementAlliance.php?alliance=`.
+ * Reconstruit le modèle de l'alliance, ajoute les indicateurs d'attaquabilité,
+ * transforme le tableau en DataTable et permet de suivre l'alliance ou consulter son historique.
+ *
+ * @class Description
+ * @extends Page
+ */
 Utils.register(class Description extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {{href: string}}
+     */
     static URIs = { href: "/classementAlliance.php?alliance=" };
 
-
+    /**
+     * Liste ordonnée des fonctionnalités locales exécutées au chargement de la page.
+     *
+     * @static
+     * @type {Array<Function>}
+     */
     static FONCTIONNALITES = [
         this.prototype.constructionAlliance,
         this.prototype.ajoutFooter,
     ];
 
+    /**
+     * Modèle représentant l'alliance consultée sur la page.
+     *
+     * @protected
+     * @type {Alliance}
+     */
+    _alliance = null;
+
+    /**
+     * Initialise l'instance d'alliance à partir du paramètre d'URL `alliance`.
+     */
     constructor() {
         super();
-        /**
-        * Creation de la classe modele d'une alliance
-        */
         this._alliance = new Alliance({ tag: Utils.extractUrlParams()["alliance"] });
     }
 
+    /**
+     * Extrait les membres de l'alliance depuis le DOM et ajoute les icônes d'attaque/défense hors Compte+.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async constructionAlliance() {
-        // Suppression du cadre classement
+        // Suppression du cadre de classement natif pour dégager la vue
         $j("#centre center:first").remove();
-        // construction de l'alliance
+        // Instanciation des joueurs à partir des colonnes du tableau des membres
         let tmpJoueurs = {};
         await $j("#tabMembresAlliance tr:gt(0)").each(async (i, elt) => {
             let pseudo = $j(elt).find("td:eq(2)").text(), terrain = numeral($j(elt).find("td:eq(4)").text()).value();
@@ -41,6 +68,7 @@ Utils.register(class Description extends Page {
                     'Technologie': ~~($j(elt).find("td:eq(6)").text())
                 }
             });
+            // Hors Compte+, affiche les icônes d'attaquabilité pour les autres joueurs
             if (!Utils.comptePlus && ! await tmpJoueurs[pseudo].estJoueurCourant()) {
                 if (await tmpJoueurs[pseudo].estAttaquable())
                     $j(elt).find("td:eq(5)").html(IMG_ATT);
@@ -50,11 +78,13 @@ Utils.register(class Description extends Page {
         });
         this._alliance.joueurs = tmpJoueurs;
     }
+
     /**
-    *
-    * @method initialize
-    * @return
-    */
+     * Ajoute l'en-tête, le pied de tableau avec les totaux, active DataTables et branche les boutons Historique / Surveiller.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async ajoutFooter() {
         $j("#tabMembresAlliance tr:first").remove();
         $j("#tabMembresAlliance")
@@ -65,10 +95,12 @@ Utils.register(class Description extends Page {
             .after(`<div id='o_bouton_alliance' class='o_group_bouton'><span id='o_historique' class='option_gestion'><img src="${IMG_HISTORIQUE}" alt="historique"/> Historique</span><span id='o_surveiller' class='option_gestion'><img src="${IMG_RADAR}" alt="surveiller"/>${boiteRadar.alliances.hasOwnProperty(this._alliance.tag) ? " Ignorer" : " Surveiller"}</span></div><div id='o_separation_graph' class='clear'></div>`);
         this.#tableau();
 
+        /** @sequence Afficher l'historique des membres de l'alliance */
         $j("#o_historique").click((e) => {
             $j(e.currentTarget).off().css("backgroundColor", "#bbb");
             this.#historique();
         });
+        /** @sequence Ajouter ou retirer l'alliance de la surveillance du radar */
         $j("#o_surveiller").click(async (e) => {
             if (!boiteRadar.alliances.hasOwnProperty(this._alliance.tag)) {
                 $j(e.currentTarget).html($j(e.currentTarget).html().replace(/Surveiller/, "Ignorer"));
@@ -77,16 +109,18 @@ Utils.register(class Description extends Page {
                 $j(e.currentTarget).html($j(e.currentTarget).html().replace(/Ignorer/, "Surveiller"));
                 await boiteRadar.supprimeAlliance(this._alliance);
             }
-            await boiteRadar.sauvegarder(); // Await the promise to get the BoiteRadar instance
-            boiteRadar.actualiser();       // Call actualiser on the BoiteRadar instance
+            // Sauvegarde asynchrone avant de rafraîchir l'affichage du radar
+            await boiteRadar.sauvegarder();
+            boiteRadar.actualiser();
         });
     }
+
     /**
-    * Ajoute le tri sur le #tableau des membres.
-    *
-    * @private
-    * @method #tableau
-    */
+     * Initialise DataTables sur le tableau des membres avec export et tri personnalisé sur le terrain.
+     *
+     * @private
+     * @returns {Description} Instance courante.
+     */
     #tableau() {
         $j("#tabMembresAlliance").DataTable({
             bPaginate: false,
@@ -103,12 +137,13 @@ Utils.register(class Description extends Page {
         });
         return this;
     }
+
     /**
-    * Récupére et Affiche l'historique de l'alliance.
-    *
-    * @private
-    * @method #historique
-    */
+     * Injecte le conteneur graphique et déclenche le chargement de l'historique de l'alliance.
+     *
+     * @private
+     * @returns {Description} Instance courante.
+     */
     #historique() {
         $j("#o_separation_graph").after(`<div id='o_boiteAlliance' class='simulateur o_marginT15'><div id='o_bouton_range' class='o_group_bouton'><span id='o_selectHisto_1' class='active option_gestion ligne_paire' data='30'>30J</span><span id='o_selectHisto_2' class='option_gestion' data='90'>90J</span><span id='o_selectHisto_3' class='option_gestion' data='180'>180J</span><span id='o_selectHisto_4' class='option_gestion' data='all'>Tout</span></div><div id='o_chartAlliance'></div></div>`);
         this._alliance.getHistorique("o_chartAlliance");

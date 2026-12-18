@@ -1,8 +1,21 @@
+/**
+ * GestionnaireSections.js
+ * Découvre, vérifie et synchronise les identifiants et visibilités des sections du forum
+ * utilisées par Outiiil entre le DOM Fourmizzz, le profil local et le sujet dédié sur le forum.
+ */
+
+/**
+ * Gestionnaire global des sections du forum requises par l'extension.
+ *
+ * @class GestionnaireSections
+ */
 Utils.register(class GestionnaireSections {
 
+    // --- Propriétés d'instance ---
+
     /**
-     * Dictionnaire contenant le nom et l'id de chaque section
-     * @type {Object}
+     * Dictionnaire contenant le nom et l'id de chaque section.
+     * @type {Object<String, String>}
      */
     idsSections = {};
 
@@ -20,9 +33,12 @@ Utils.register(class GestionnaireSections {
      */
     #lockQueue = [];
 
+    // --- Verrouillage asynchrone ---
+
     /**
      * Acquiert un verrou unique sur l'instance du gestionnaire.
      * Bloque toutes les autres tentatives d'acquisition jusqu'à ce qu'il soit libéré.
+     * @async
      * @returns {Promise<void>}
      * @private
      */
@@ -53,6 +69,11 @@ Utils.register(class GestionnaireSections {
         }
     }
 
+    // --- Initialisation ---
+
+    /**
+     * Enregistre la section `Sections Outiiil` dans l'ensemble global `sectionsRequises`.
+     */
     constructor() {
         sectionsRequises.add({
             nom: 'Sections Outiiil',
@@ -61,6 +82,15 @@ Utils.register(class GestionnaireSections {
         });
     }
 
+    // --- Droits et visibilité ---
+
+    /**
+     * Retourne le niveau de visibilité le plus restrictif parmi deux valeurs.
+     * @static
+     * @param {String} v1 - Premier niveau de visibilité ('caché', 'restreint' ou 'visible').
+     * @param {String} v2 - Second niveau de visibilité ('caché', 'restreint' ou 'visible').
+     * @returns {String} La visibilité la plus restrictive.
+     */
     static getPlusRestrictif(v1, v2) {
         const priority = { 'caché': 3, 'restreint': 2, 'visible': 1 };
         const p1 = priority[v1] || 3;
@@ -70,8 +100,9 @@ Utils.register(class GestionnaireSections {
 
     /**
      * Vérifie si le joueur a le droit de voir la catégorie.
+     * @async
      * @param {String} visibilite - La visibilité de la catégorie ('caché', 'restreint', 'visible').
-     * @returns {Boolean} - True si le joueur a le droit, false sinon.
+     * @returns {Promise<Boolean>} True si le joueur a le droit, false sinon.
      * @private
      */
     async #hasRightsFor(visibilite) {
@@ -82,9 +113,18 @@ Utils.register(class GestionnaireSections {
         return true;
     }
 
+    // --- Chargement et synchronisation des sections ---
+
+    /**
+     * Charge les sections du forum Fourmizzz, corrige leur visibilité si le joueur est administrateur,
+     * synchronise les identifiants avec le sujet `Sections Outiiil` et met à jour le profil utilisateur local.
+     * @async
+     * @returns {Promise<Boolean>} True si le chargement s'est déroulé sans erreur bloquante, false sinon.
+     */
     async chargerSections() {
         await this.#acquireLock();
         try {
+            // 1. Récupérer le HTML du menu du forum via XAJAX
             let html;
             try {
                 const data = await $j.ajax({
@@ -112,7 +152,7 @@ Utils.register(class GestionnaireSections {
             const element = $j("<div/>").html(html);
             const allForumSpans = element.find("span[class^='forum']");
 
-            // Récupérer les visibilités réelles via la zone admin (options du forum)
+            // 2. Récupérer les visibilités réelles via la zone admin (options du forum) si le joueur a les droits
             let optionsHtml = "";
             const droitsFourmizzz = await monProfilJoueur.lire('Droits Fourmizzz');
             if (droitsFourmizzz['Administrer le forum']) {
@@ -155,6 +195,7 @@ Utils.register(class GestionnaireSections {
                 });
             }
 
+            // 3. Résoudre l'ID de chaque section requise et corriger sa visibilité si nécessaire
             const sectionsList = Array.from(sectionsRequises);
 
             for (const sec of sectionsList) {
@@ -164,6 +205,7 @@ Utils.register(class GestionnaireSections {
                 let storedId = monProfilUtilisateur.parametre[nomSection].valeur;
                 let sectionActuelleValide = false;
 
+                // Vérifier d'abord si l'ID mémorisé localement pointe toujours vers la bonne section
                 if (storedId) {
                     const currentSectionElement = allForumSpans.filter(function () {
                         const classMatch = $j(this).attr("class").match(/\d+/);
@@ -191,6 +233,7 @@ Utils.register(class GestionnaireSections {
                     }
                 }
 
+                // À défaut, rechercher une section portant exactement le nom attendu dans le menu forum
                 if (!sectionActuelleValide) {
                     const exactMatchElement = allForumSpans.filter(function () {
                         return $j(this).text().trim() === nomSection;
@@ -215,6 +258,7 @@ Utils.register(class GestionnaireSections {
                     }
                 }
 
+                // Distinguer une section réellement inexistante d'une section simplement masquée faute de droits
                 if (!sectionActuelleValide) {
                     const hasRights = await this.#hasRightsFor(visibiliteTheorique);
                     console.log(`[GestionnaireSections] hasRights pour ${nomSection}: ${hasRights}`);
@@ -226,6 +270,7 @@ Utils.register(class GestionnaireSections {
                 }
             }
 
+            // 4. Synchroniser avec la section partagée puis persister les IDs modifiés en local
             await this.#synchroniser();
 
             let idsUpdated = false;
@@ -254,16 +299,17 @@ Utils.register(class GestionnaireSections {
 
     /**
      * Synchronise les IDs des sections avec le forum.
-     * @returns {Boolean} - True si la synchronisation a réussi, false sinon.
+     * @async
+     * @returns {Promise<Boolean>} True si la synchronisation a réussi, false sinon.
      * @private
      */
-
     async #synchroniser() {
         const idSectionGestionnaire = this.idsSections['Sections Outiiil'];
         if (idSectionGestionnaire === '' || idSectionGestionnaire === 'inexistant') {
             return false;
         }
 
+        // Récupérer les correspondances nom -> ID déjà publiées dans la section `Sections Outiiil`
         let sujets;
         try {
             const res = await AccesForum.recupererSujetsSection(idSectionGestionnaire);
@@ -279,6 +325,7 @@ Utils.register(class GestionnaireSections {
             subjectsMap[parsed.nom] = { idSujet: s.id, idForum: parsed.id };
         }
 
+        // Réconcilier chaque section connue localement avec son entrée sur le forum
         for (const nomSection of Object.keys(this.idsSections)) {
             if (nomSection === 'Sections Outiiil') continue;
 
@@ -290,6 +337,7 @@ Utils.register(class GestionnaireSections {
                 const idSujet = forumData.idSujet;
 
                 if (internalId === 'inexistant') {
+                    // Un joueur ayant les droits constate la suppression : vider l'ID publié
                     if (forumId !== "") {
                         try {
                             const newContent = JSON.stringify({ nom: nomSection, id: "" });
@@ -299,6 +347,7 @@ Utils.register(class GestionnaireSections {
                         }
                     }
                 } else if (internalId === "") {
+                    // Sans droits de lecture, reprendre l'ID partagé sur le forum
                     this.idsSections[nomSection] = forumId;
                 } else {
                     if (internalId !== forumId) {
@@ -311,6 +360,7 @@ Utils.register(class GestionnaireSections {
                     }
                 }
             } else {
+                // Créer le sujet de référence s'il est encore absent de la section de gestion
                 try {
                     const newContent = JSON.stringify({ nom: nomSection, id: (internalId === "inexistant" ? "" : internalId) });
                     await AccesForum.creerSujet(idSectionGestionnaire, newContent, " ");

@@ -1,21 +1,29 @@
 /*
- * FonctionnaliteMessagerieJoueurs.js
+ * ColorerMessage.js
  * Hraesvelg
  **********************************************************************/
 
 /**
- * Fonctionnalite pour colorer les messages des joueurs de l'alliance sur la page messagerie.
+ * Fonctionnalité pour colorer les messages des joueurs de l'alliance sur la page messagerie.
  * Remplace l'ancienne logique de Messagerie.chargerJoueurs.
- * 
+ *
  * @class ColorerMessage
- * @extends {FonctionnaliteAlliance}
+ * @extends FonctionnaliteAlliance
  */
 Utils.register(class ColorerMessage extends FonctionnaliteAlliance {
 
+    /**
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
+     */
     static ABREVIATIONS_HISTORY = ['CM'];
 
     /**
      * Exécute le chargement des joueurs et applique la coloration des messages.
+     * @override
+     * @async
+     * @returns {Promise<void>}
      */
     async run() {
         let joueurs = [];

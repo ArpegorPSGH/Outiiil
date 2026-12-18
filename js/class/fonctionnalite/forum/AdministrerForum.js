@@ -7,17 +7,35 @@
  * Fonctionnalité d'alliance : Ajout des boutons de préparation rapides pour un SDC ou une Guerre.
  *
  * @class AdministrerForum
- * @extends {FonctionnaliteAlliance}
+ * @extends FonctionnaliteAlliance
  */
 Utils.register(class AdministrerForum extends FonctionnaliteAlliance {
 
+    /**
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
+     */
     static ABREVIATIONS_HISTORY = ['AF'];
 
+    /**
+     * Niveau de droit Outiiil requis pour cette fonctionnalité.
+     * @type {string}
+     * @static
+     */
     static NIVEAU_DROIT_OUTIIIL_REQUIS = 'A';
 
+    /**
+     * Clé de permission Fourmizzz requise.
+     * @type {string}
+     * @static
+     */
     static NIVEAU_DROIT_FOURMIZZZ_REQUIS = 'Administrer le forum';
 
     /**
+     * Point d'entrée principal de la fonctionnalité.
+     * @override
+     * @async
      * @returns {Promise<void>}
      */
     async run() {
@@ -27,10 +45,11 @@ Utils.register(class AdministrerForum extends FonctionnaliteAlliance {
                     <a href="#" id="o_creerUtilitaire">» Préparer le forum pour un SDC</a><br/>
                     <a href="#" id="o_preparerGuerre">» Préparer une section pour une guerre</a>
             </span>`);
+            /** @sequence Afficher ou masquer le menu des utilitaires Outiiil du forum */
             $j("#o_afficheMenuUtilitaire").click((e) => { $j("#o_menuUtilitaire").toggle(); return false; });
             // ajout de l'input pour la selection du tag alliance
             $j("#alliance .simulateur").append(`<div id="o_formGuerre" style="display:none;"><input id="o_tagGuerre" type="text"/> <button id="o_creerSectionGuerre">Créer section</button></div>`);
-            // Creation de l'utilitaire
+            /** @sequence Créer les sections forum requises par Outiiil */
             $j("#o_creerUtilitaire").onActionSecurisee('click', this, async (e) => {
                 if (sectionsRequises) {
                     for (const sec of sectionsRequises) {
@@ -70,7 +89,7 @@ Utils.register(class AdministrerForum extends FonctionnaliteAlliance {
                 }
                 return false;
             });
-            // Preparation d'une guerre
+            /** @sequence Afficher ou masquer le formulaire de section de guerre */
             $j("#o_preparerGuerre").click((e) => { $j("#o_formGuerre").toggle(); });
             $j("#o_tagGuerre").autocomplete({
                 source: (request, response) => { Alliance.rechercher(request.term).then((data) => { response(Utils.extraitRecherche(data, false, true)); }); },
@@ -82,7 +101,7 @@ Utils.register(class AdministrerForum extends FonctionnaliteAlliance {
                 let style = '';
                 return $j("<li>").append(`<a style="${style}">${item.value_avec_html}</a>`).appendTo(ul);
             };
-            // event sur le bouton guerre
+            /** @sequence Créer la section de guerre et les sujets des membres */
             $j("#o_creerSectionGuerre").onActionSecurisee('click', this, (e) => {
                 let alliance = new Alliance({ tag: $j("#o_tagGuerre").val() }), titreSection = "Guerre " + alliance.tag;
                 if (!$j("#cat_forum span[class^='forum']").text().toUpperCase().includes(titreSection.toUpperCase())) {

@@ -53,10 +53,23 @@ def resoudre_position_source(fichier, ligne, sources):
 
 
 def nb_lignes_source(content):
+    """Compte le nombre de lignes logiques d'un contenu de fichier.
+
+    Args:
+        content : str — contenu du fichier source.
+
+    Returns:
+        int — nombre de lignes (sans le séparateur terminal final).
+    """
     return len(content.split("\n")) - (1 if content.endswith("\n") else 0)
 
 
 def main():
+    """Vérifie la table des positions de sources (window.__OUTIIIL_SOURCES).
+
+    Rebuild le bundle puis valide la table de positions contre le contenu
+    effectif du bundle et simule la résolution du Logger.
+    """
     erreurs = []
 
     build_bundle.build_dist()

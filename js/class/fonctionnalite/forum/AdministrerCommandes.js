@@ -7,17 +7,35 @@
  * Fonctionnalité d'alliance : Ajout des boutons de changement d'état massif pour les commandes.
  *
  * @class AdministrerCommandes
- * @extends {FonctionnaliteAlliance}
+ * @extends FonctionnaliteAlliance
  */
 Utils.register(class AdministrerCommandes extends FonctionnaliteAlliance {
 
+    /**
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
+     */
     static ABREVIATIONS_HISTORY = ['ACF'];
 
+    /**
+     * Niveau de droit Outiiil requis pour cette fonctionnalité.
+     * @type {string}
+     * @static
+     */
     static NIVEAU_DROIT_OUTIIIL_REQUIS = 'A';
 
+    /**
+     * Clé de permission Fourmizzz requise.
+     * @type {string}
+     * @static
+     */
     static NIVEAU_DROIT_FOURMIZZZ_REQUIS = 'Administrer le forum';
 
     /**
+     * Point d'entrée principal de la fonctionnalité.
+     * @override
+     * @async
      * @returns {Promise<void>}
      */
     async run() {
@@ -32,13 +50,16 @@ Utils.register(class AdministrerCommandes extends FonctionnaliteAlliance {
                 $j("#form_cat td:last")
                     .prepend(`<img class="cursor" id="o_afficherEtat" src="${IMG_CHANGE}" height="16" alt="changer" title="Changer l'etat des commandes selectionnées"/>`)
                     .append(`<select id="o_selectEtatCommande" style="display:none;">${options}</select> <button type="button" id="o_changerEtat" style="display:none;">Modifier l'état</button>`);
+                /** @sequence Afficher ou masquer le changement d'état des commandes */
                 $j("#o_afficherEtat").click((e) => { $j("#o_changerEtat, #o_selectEtatCommande").toggle(); });
+                /** @sequence Exiger au moins une commande sélectionnée avant le changement d'état */
                 $j("#o_changerEtat").click((e) => {
                     if (!$j("#form_cat tr:gt(0) input[name='topic[]']:checked").length) {
                         e.stopImmediatePropagation();
                         return false;
                     }
                 });
+                /** @sequence Modifier l'état des commandes sélectionnées sur le forum */
                 $j("#o_changerEtat").onActionSecurisee('click', this, async (e) => {
                     let promiseCmdModif = new Array();
                     $j("#form_cat tr:gt(0)").each((i, elt) => {

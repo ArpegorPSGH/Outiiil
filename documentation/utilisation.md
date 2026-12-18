@@ -499,7 +499,7 @@ A gauche du tableau des statistiques du joueur est affiché l'heure de retour de
 
 ##### Surveiller ce joueur
 
-Un lien dans la colonne de gauche de la zone « Action » permet d'ajouter le joueur à la **Boîte Radar**.
+Un lien dans la colonne de gauche de la zone « Action » permet d'ajouter le joueur à la [**Boîte Radar**](#boîte-radar).
 
 **Flux d'utilisation :**
 1. Sur la page de profil d'un joueur, cliquez sur le lien « Surveiller ce joueur » dans le bloc d'action à gauche.
@@ -816,7 +816,7 @@ Un pied de tableau récapitulatif affiche la somme cumulée du Terrain de Chasse
 
 ##### Surveiller
 
-Un bouton en bas du tableau permet d'ajouter ou de retirer l'alliance de la **Boîte Radar**.
+Un bouton en bas du tableau permet d'ajouter ou de retirer l'alliance de la [**Boîte Radar**](#boîte-radar).
 
 **Flux d'utilisation :**
 1. Sur la page de description d'une alliance extérieure, faites défiler jusqu'en bas du tableau des membres.

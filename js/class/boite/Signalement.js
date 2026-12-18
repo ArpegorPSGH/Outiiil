@@ -1,16 +1,19 @@
 /*
- * BoiteSignalement.js
+ * Signalement.js
+ * Boîte de dialogue permettant à un utilisateur de signaler un problème technique ou fonctionnel avec envoi des logs.
  * Hraesvelg
- * **********************************************************************/
+ **********************************************************************/
 
 /**
  * Classe permettant à un utilisateur de signaler un problème technique ou fonctionnel.
  *
  * @class BoiteSignalement
- * @constructor
  * @extends Boite
  */
 Utils.register(class BoiteSignalement extends Boite {
+    /**
+     * Initialise la boîte de signalement avec son formulaire de description et sa barre de progression.
+     */
     constructor() {
         const content = `<div id="o_boiteSignalementContent" style="padding: 10px; font-size: 12px; box-sizing: border-box;">
             <p style="margin: 0 0 10px 0; line-height: 1.4; width: 100%; box-sizing: border-box;">
@@ -31,44 +34,42 @@ Utils.register(class BoiteSignalement extends Boite {
         super("o_boiteSignalement", "Signaler un bug", content);
     }
 
+    // --- Cycle de vie et affichage ---
+
     /**
-     * Affiche la boite.
+     * Affiche la boîte et réinitialise l'état visuel du formulaire à la création.
      *
-     * @method afficher
+     * @override
+     * @async
+     * @returns {Promise<BoiteSignalement>} Instance courante pour le chaînage.
      */
     async afficher() {
         if (await super.afficher()) {
             $j("#o_signalementProgressContainer").hide();
             $j("#o_btnEnvoyerSignalement").show().removeClass('processing').css('pointer-events', 'auto');
             $j("#o_signalementError").hide();
-            await this.css().event();
+            this.css().event();
         }
         return this;
     }
 
-    // /**
-    //  * Applique le style propre à la boite.
-    //  *
-    //  * @private
-    //  * @method css
-    //  */
-    // css() {
-    //     super.css();
-    //     return this;
-    // }
-
     /**
-     * Ajoute les evenements propres à la boite.
+     * Ajoute l'événement d'envoi du signalement avec barre de progression.
      *
-     * @method event
+     * @override
+     * @returns {BoiteSignalement} Instance courante pour le chaînage.
      */
     event() {
         super.event();
 
+        /** @sequence Envoyer un signalement utilisateur accompagné des logs */
         $j("#o_btnEnvoyerSignalement").off("click").on("click", async (e) => {
             e.preventDefault();
             const bouton = $j("#o_btnEnvoyerSignalement");
-            if (bouton.hasClass('processing')) return false;
+            // Empêche une double soumission pendant l'envoi asynchrone des logs
+            if (bouton.hasClass('processing')) {
+                return false;
+            }
 
             const description = $j("#o_inputBugDescription").val().trim();
             const errorContainer = $j("#o_signalementError");
@@ -91,7 +92,7 @@ Utils.register(class BoiteSignalement extends Boite {
             progressContainer.show();
 
             try {
-                // Appeler logger.posterLogs avec une nouvelle Erreur, la description et la callback de progression
+                // Envoie les logs via le logger global avec suivi de progression
                 const succes = await logger.posterLogs(
                     new Error("Signalement manuel de l'utilisateur"),
                     description,

@@ -1,16 +1,31 @@
+/**
+ * ModifierGrade.js
+ * Fonctionnalité d'alliance pour la modification des grades des membres de l'alliance.
+ */
+/**
+ * Fonctionnalité d'alliance : Modification des grades des membres de l'alliance.
+ *
+ * @class ModifierGrade
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class ModifierGrade extends FonctionnaliteAlliance {
     /**
-     * @property {string[]} ABREVIATIONS_HISTORY - Historique des abréviations
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
      */
     static ABREVIATIONS_HISTORY = ['MGR'];
 
     /**
-     * @property {string} NIVEAU_DROIT_OUTIIIL_REQUIS - Niveau de droit requis pour cette fonctionnalité
+     * Niveau de droit Outiiil requis pour cette fonctionnalité.
+     * @type {string}
+     * @static
      */
     static NIVEAU_DROIT_OUTIIIL_REQUIS = 'A';
 
     /**
      * Exécute la fonctionnalité.
+     * @override
      * @async
      * @returns {Promise<void>}
      */
@@ -40,6 +55,7 @@ Utils.register(class ModifierGrade extends FonctionnaliteAlliance {
                 }
                 const { joueur, id } = data;
                 const bouton = $j(`<a href="#"><img src="${IMG_UTILITY}" alt="grade"/></a>`);
+                /** @sequence Ouvrir la boîte de modification du grade du membre */
                 bouton.onActionSecurisee('click', this, (e) => {
                     const boite = new BoiteGrade(joueur, this.page, id);
                     boite.afficher();

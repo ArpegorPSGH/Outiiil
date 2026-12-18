@@ -31,11 +31,11 @@ Les sources à jour des guides (branche courante) sont disponibles directement d
 - [`documentation/installation.md`](documentation/installation.md) : compatibilité navigateurs, installation (PC, mobile, développeurs) et mise à jour du socle.
 - [`documentation/utilisation.md`](documentation/utilisation.md) : présentation des outils du dock et des fonctionnalités par page.
 - [`documentation/fonctionnement.md`](documentation/fonctionnement.md) : architecture socle/runtime, RPC, persistance forum, versions, droits et transactions.
-- [`documentation/developpement.md`](documentation/developpement.md) : conventions de code (JSDoc, visibilité, nommage), procédures d'extension, génération locale de la doc (`python scripts/serve_doc.py` ou [`ouvrir_doc.bat`](ouvrir_doc.bat)), tests, pré-déploiement et release.
+- [`documentation/developpement.md`](documentation/developpement.md) : conventions de code (JSDoc, visibilité, nommage), procédures d'extension, génération locale de la doc (`python scripts/serve_doc.py` via [`scripts/serve_doc.py`](scripts/serve_doc.py) ou [`ouvrir_doc.bat`](ouvrir_doc.bat)), tests, pré-déploiement et release.
 
 ## Développement assisté par IA ##
 
-- **[`AGENTS.md`](AGENTS.md)** est le **point d'entrée obligatoire** pour toute assistance par IA sur ce projet. Il référence le dossier [`documentation/`](documentation/), la documentation technique auto-générée (`.doc_build/src/` via `python scripts/build_docs.py`) ainsi que les règles et restrictions critiques à respecter.
+- **[`AGENTS.md`](AGENTS.md)** est le **point d'entrée obligatoire** pour toute assistance par IA sur ce projet. Il référence le dossier [`documentation/`](documentation/), la documentation technique auto-générée (`.doc_build/src/` via [`scripts/build_docs.py`](scripts/build_docs.py)) ainsi que les règles et restrictions critiques à respecter.
 
 ## Contribuer ##
 
@@ -51,7 +51,7 @@ autrement ou celui qui veut vraiment participer peut desormais le faire plus fac
 ### Générer une release et déployer une mise à jour ###
 
 Outiiil utilise une architecture de mise à jour dynamique (détails et vérifications préalables dans [`documentation/developpement.md`](documentation/developpement.md#54-effectuer-une-release-scriptsreleasepy)) :
-1. Validez les tests en local puis en pré-déploiement (`python scripts/test_prod.py --verify`).
+1. Validez les tests en local puis en pré-déploiement (`python scripts/test_prod.py --verify` via [`scripts/test_prod.py`](scripts/test_prod.py)).
 2. Incrémentez le numéro de version dans [`manifest.json`](manifest.json) si nécessaire et commitez vos modifications.
 3. Exécutez `python scripts/release.py` ([`scripts/release.py`](scripts/release.py)).
 

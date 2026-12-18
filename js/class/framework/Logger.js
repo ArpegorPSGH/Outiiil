@@ -1,44 +1,160 @@
+/**
+ * Logger.js
+ * Journalisation automatique, sérialisation avec deltas/références, découpage et envoi
+ * des logs d'erreurs ou de signalements vers la section dédiée du forum.
+ */
+
+/**
+ * Journaliseur global de l'extension chargé de capturer les logs console, instrumenter
+ * les classes du framework et publier les rapports d'erreurs sur le forum.
+ * @class Logger
+ */
 Utils.register(class Logger {
 
+    // --- État de l'historique et du sujet de logs ---
+
+    /**
+     * Historique chronologique des entrées de log capturées pendant la session.
+     * @type {Array<Object>}
+     */
     historique = [];
+
+    /**
+     * Identifiant du sujet forum associé aux logs de cette instance (si déjà créé ou trouvé).
+     * @type {Number|null}
+     */
     idSujet = null;
+
+    /**
+     * Indique si le sujet référencé par `idSujet` a été créé par cette instance de Logger.
+     * @type {boolean}
+     */
     sujetCreeParCetteInstance = false;
+
+    /**
+     * Référence vers la dernière entrée d'historique effectivement publiée sur le forum.
+     * @type {Object|null}
+     */
     dernierLogEnvoye = null;
+
+    /**
+     * Verrou booléen sérialisant les accès concurrents à l'historique et au postage.
+     * @type {boolean}
+     * @private
+     */
     #lockAcquired = false;
+
+    /**
+     * File d'attente FIFO des callbacks attendant la libération du verrou.
+     * @type {Array<Function>}
+     * @private
+     */
     #lockQueue = [];
+
+    /**
+     * Indique si un envoi de logs vers le forum est activement en cours d'exécution.
+     * @type {boolean}
+     * @private
+     */
     #enTrainDePoster = false;
+
+    /**
+     * Promesse correspondant au postage de logs actuellement actif, ou `null`.
+     * @type {Promise<*>|null}
+     * @private
+     */
     #promessePosteEnCours = null;
 
+    // --- Tables de déduplication, de références et de snapshots ---
+
+    /**
+     * Correspondance entre une sérialisation JSON et sa clé de référence (`R1`, `R2`, ...).
+     * @type {Map<string, Object>}
+     */
     serialisationsVues = new Map();
+
+    /**
+     * Prochain index numérique utilisé pour générer les clés de référence `R<n>`.
+     * @type {Number}
+     */
     nextRefKeyIndex = 1;
+
+    /**
+     * Ensemble des clés de référence déjà publiées explicitement dans les messages envoyés.
+     * @type {Set<string>}
+     */
     clesPublieesAvecRefKey = new Set();
+
+    /**
+     * Registre des emplacements connus de chaque clé de référence pour injection rétroactive.
+     * @type {Map<string, Object>}
+     */
     registreEmplacementsRefKeys = new Map();
+
+    /**
+     * Contenu texte des messages déjà publiés sur le forum, indexé par identifiant de message.
+     * @type {Map<Number, string>}
+     */
     messagesPublies = new Map();
+
+    /**
+     * Dernier snapshot sérialisé connu pour chaque identifiant d'instance.
+     * @type {Map<Number, Object>}
+     */
     snapshotsMap = new Map();
+
+    /**
+     * Ensemble des identifiants d'instances déjà affichées intégralement dans le flux de logs.
+     * @type {Set<Number>}
+     */
     instancesVisibles = new Set();
 
+    // --- Métadonnées faibles liées aux instances runtime ---
+
+    /**
+     * Associe de façon faible chaque objet runtime à son identifiant numérique unique.
+     * @type {WeakMap<Object, Number>}
+     */
     instanceIds = new WeakMap();
+
+    /**
+     * Associe de façon faible des métadonnées de formatage/delta à chaque objet sérialisé.
+     * @type {WeakMap<Object, Object>}
+     */
     metaMap = new WeakMap();
+
+    /**
+     * Suit l'état de résolution (`pending`, `fulfilled`, `rejected`) des promesses observées.
+     * @type {WeakMap<Promise, Object>}
+     */
     promiseStates = new WeakMap();
+
+    /**
+     * Compteur incrémental attribuant les identifiants uniques d'instances.
+     * @type {Number}
+     */
     nextInstanceId = 0;
 
     /**
      * Indique si un poste automatique de logs est actuellement en cours.
-     * Permet d'eviter de relancer un nouveau poste depuis les erreurs remontées
-     * par le poste lui-meme (boucle d'auto-signalement).
+     * Permet d'éviter de relancer un nouveau poste depuis les erreurs remontées
+     * par le poste lui-même (boucle d'auto-signalement).
      * @type {boolean}
+     * @protected
+     * @static
      */
     static _isPostingLogs = false;
 
     /**
-     * Suivi de l'état d'une promesse.
-     * @param {Promise} p
+     * Suit l'état d'une promesse en mémorisant son statut et sa valeur ou raison de rejet.
+     * @param {Promise} p - La promesse à observer.
      * @private
      */
     #suivrePromise(p) {
         if (!p || (typeof p !== "object" && typeof p !== "function") || typeof p.then !== "function") return;
         if (this.promiseStates.has(p)) return;
 
+        // Initialise l'état à pending avant d'attacher les callbacks de résolution/rejet
         this.promiseStates.set(p, { state: "pending", value: undefined, reason: undefined });
         try {
             p.then(
@@ -46,14 +162,14 @@ Utils.register(class Logger {
                 r => { this.promiseStates.set(p, { state: "rejected", value: undefined, reason: r }); }
             );
         } catch (e) {
-            // Ignorer
+            // Ignorer les thenables dont la méthode then lève une exception synchrone
         }
     }
 
     /**
-     * Associe des métadonnées de sérialisation à un objet.
-     * @param {Object} obj
-     * @param {Object} meta
+     * Associe ou fusionne des métadonnées de sérialisation sur un objet.
+     * @param {Object} obj - L'objet cible.
+     * @param {Object} meta - Les métadonnées à fusionner.
      * @private
      */
     #setMeta(obj, meta) {
@@ -64,9 +180,9 @@ Utils.register(class Logger {
     }
 
     /**
-     * Récupère les métadonnées de sérialisation d'un objet.
-     * @param {Object} obj
-     * @returns {Object|undefined}
+     * Récupère les métadonnées de sérialisation associées à un objet.
+     * @param {Object} obj - L'objet à interroger.
+     * @returns {Object|undefined} Les métadonnées trouvées, ou `undefined`.
      * @private
      */
     #getMeta(obj) {
@@ -76,10 +192,9 @@ Utils.register(class Logger {
         return undefined;
     }
 
-
     /**
-     * Acquire le verrou pour accéder au gestionnaire de logs.
-     * @returns {Promise} - Promise qui sera résolue lorsque le verrou sera acquis.
+     * Acquiert le verrou interne pour sérialiser l'accès au gestionnaire de logs.
+     * @returns {Promise<void>} Promesse résolue lorsque le verrou est acquis.
      * @private
      */
     #acquireLock() {
@@ -97,7 +212,7 @@ Utils.register(class Logger {
     }
 
     /**
-     * Libère le verrou du gestionnaire de logs.
+     * Libère le verrou interne et réveille le prochain appelant en file d'attente.
      * @private
      */
     #releaseLock() {
@@ -108,6 +223,9 @@ Utils.register(class Logger {
         }
     }
 
+    /**
+     * Initialise le Logger en déclarant la section cachée `Logs Outiiil` comme requise.
+     */
     constructor() {
         sectionsRequises.add({
             nom: 'Logs Outiiil',
@@ -116,14 +234,18 @@ Utils.register(class Logger {
         });
     }
 
+    /**
+     * Indique si un envoi de logs vers le forum est actuellement actif ou en attente de promesse.
+     * @returns {boolean} `true` si un postage est en cours, `false` sinon.
+     */
     get estEnTrainDePoster() {
         return this.#enTrainDePoster || this.#promessePosteEnCours !== null;
     }
 
     /**
-     * Verifie si l'objet est une classe de base.
-     * @param {Objet} val - L'objet à vérifier.
-     * @returns {Boolean} - True si l'objet est une classe de base, false sinon.
+     * Vérifie si un objet est une instance de classe native de base JavaScript.
+     * @param {Object} val - L'objet à vérifier.
+     * @returns {boolean} `true` si l'objet est une classe de base, `false` sinon.
      * @private
      */
     #estObjetBase(val) {
@@ -135,9 +257,9 @@ Utils.register(class Logger {
     }
 
     /**
-     * Verifie si l'objet est une classe d'extension.
-     * @param {Objet} val - L'objet à vérifier.
-     * @returns {Boolean} - True si l'objet est une classe d'extension, false sinon.
+     * Vérifie si un objet est une instance d'une classe enregistrée par l'extension.
+     * @param {Object} val - L'objet à vérifier.
+     * @returns {boolean} `true` si l'objet appartient à l'extension, `false` sinon.
      * @private
      */
     #estClasseExtension(val) {
@@ -151,9 +273,9 @@ Utils.register(class Logger {
     }
 
     /**
-     * Assigne un identifiant unique à chaque instance d'objet.
-     * @param {Objet} val - L'objet à assigner.
-     * @returns {Number} - L'identifiant de l'objet.
+     * Assigne un identifiant numérique unique à chaque instance d'objet et le retourne.
+     * @param {Object} val - L'objet à identifier.
+     * @returns {Number|undefined} L'identifiant unique de l'objet, ou `undefined` si non objet.
      * @private
      */
     #assurerInstanceId(val) {
@@ -167,12 +289,12 @@ Utils.register(class Logger {
     }
 
     /**
-     * Traite un element serialise.
-     * @param {Objet} item - L'element à traiter.
-     * @param {Set} pile - La pile d'elements.
-     * @param {Boolean} parentHorsExtension - Si le parent est hors extension.
+     * Traite un sous-élément lors de la sérialisation en limitant le détail sous les objets hors extension.
+     * @param {*} item - L'élément à sérialiser.
+     * @param {Set<Object>} pile - La pile des ancêtres en cours de parcours (anti-circularité).
+     * @param {boolean} parentHorsExtension - Indique si un parent appartient à une classe hors extension.
      * @param {Number} [profondeur=0] - La profondeur actuelle de sérialisation.
-     * @returns {String|Object|Array} - L'element serialise.
+     * @returns {*} L'élément sérialisé ou son résumé abrégé.
      * @private
      */
     #traiterElementSerialise(item, pile, parentHorsExtension, profondeur = 0) {
@@ -190,12 +312,12 @@ Utils.register(class Logger {
     }
 
     /**
-     * Serialise un element.
-     * @param {Objet} val - L'element à #serialiser.
-     * @param {Set} pile - La pile d'elements.
-     * @param {Boolean} parentHorsExtension - Si le parent est hors extension.
+     * Sérialise récursivement une valeur quelconque en structure JSON-compatible enrichie de métadonnées.
+     * @param {*} val - La valeur à sérialiser.
+     * @param {Set<Object>} [pile=new Set()] - La pile des objets actuellement parcourus (détection de cycles).
+     * @param {boolean} [parentHorsExtension=false] - Indique si un parent est une classe hors extension.
      * @param {Number} [profondeur=0] - La profondeur actuelle de sérialisation.
-     * @returns {String|Object|Array} - L'element serialise.
+     * @returns {*} La représentation sérialisée de la valeur.
      * @private
      */
     #serialiser(val, pile = new Set(), parentHorsExtension = false, profondeur = 0) {
@@ -234,6 +356,7 @@ Utils.register(class Logger {
             return str;
         }
 
+        // Moment.js (ou objet compatible) : formatage ISO pour garder un horodatage déterministe
         const estMoment = val && typeof val === "object" && (
             val._isAMomentObject === true ||
             (val.constructor && val.constructor.name === "Moment") ||
@@ -241,9 +364,9 @@ Utils.register(class Logger {
         );
         if (estMoment) {
             const className = (val.constructor && val.constructor.name) ? val.constructor.name : "Moment";
-            const isValide = typeof val.isValid === "function" ? val.isValid() : (val._d instanceof Date ? !isNaN(val._d.getTime()) : true);
+            const estValide = typeof val.isValid === "function" ? val.isValid() : (val._d instanceof Date ? !isNaN(val._d.getTime()) : true);
             let dateStr = "Invalid Date";
-            if (isValide) {
+            if (estValide) {
                 if (typeof val.toISOString === "function") {
                     try { dateStr = val.toISOString(); } catch (e) { dateStr = String(val); }
                 } else if (val._d instanceof Date) {
@@ -497,6 +620,7 @@ Utils.register(class Logger {
      * @private
      */
     #resoudrePositionSource(fichier, ligne) {
+        // Recherche de référence bundle uniquement si la frame vient du code injecté (pas d'un fichier dev individuel)
         const estReferenceBundle =
             fichier === "<anonymous>" ||
             fichier === "unknown" ||
@@ -532,11 +656,11 @@ Utils.register(class Logger {
      * résolution de position en mode production.
      * En mode dev, le chemin du fichier contient directement le nom de la classe
      * (ex: Logger.js). En mode prod, le fichier est runtime.js ou un UUID —
-     * il faut résoudre via #resolurePositionSource pour détecter les frames Logger.js
+     * il faut résoudre via #resoudrePositionSource pour détecter les frames Logger.js
      * (notamment l'instrumentateur wrapper défini dans Logger.js mais dont la frame
      * montre runtime.js dans la pile).
-     * @param {String} line - La ligne de stacktrace.
-     * @returns {Boolean} - True si la frame doit être ignorée.
+     * @param {string} line - La ligne de stacktrace.
+     * @returns {boolean} `true` si la frame doit être ignorée.
      * @private
      */
     #estFrameALignorer(line) {
@@ -758,7 +882,8 @@ Utils.register(class Logger {
     }
 
     /**
-     * surcharge les methodes de console.
+     * Surcharge les méthodes de `console` et les fabriques `Promise.resolve`/`Promise.reject`
+     * afin de capturer automatiquement les logs et les états de promesses.
      * @static
      */
     static surcharge() {
@@ -852,8 +977,9 @@ Utils.register(class Logger {
     }
 
     /**
-     * Vider l'historique des logs enregistrés.
+     * Vide l'historique des logs enregistrés et réinitialise les tables internes de suivi.
      * @async
+     * @returns {Promise<void>}
      */
     async viderHistorique() {
         if (this.#promessePosteEnCours) {
@@ -956,6 +1082,14 @@ Utils.register(class Logger {
         return false;
     }
 
+    /**
+     * Enregistre une entrée de log capturée depuis `console` avec sa stacktrace
+     * et la sérialisation synchrone de ses arguments.
+     * @async
+     * @param {string} type - Niveau de log (`"info"`, `"warn"` ou `"error"`).
+     * @param {Array<*>} args - Arguments bruts passés à la méthode `console`.
+     * @returns {Promise<boolean>} `true` si le log a été ajouté à l'historique, `false` s'il a été ignoré ou en échec.
+     */
     async enregistrerLog(type, args) {
         const date = Date.now();
         const stackConsole = new Error().stack;
@@ -1049,8 +1183,9 @@ Utils.register(class Logger {
     /**
      * Vérifie si une valeur ou une de ses sous-propriétés contient une forme de troncature (de profondeur ou de longueur).
      * @param {*} val - La valeur sérialisée à vérifier.
-     * @param {Set} [visite=new Set()] - Garde contre les récursions.
-     * @returns {Boolean}
+     * @param {Set<Object>} [visite=new Set()] - Garde contre les récursions.
+     * @param {boolean} [estRacine=true] - Indique si la valeur inspectée est la racine (une référence circulaire à la racine compte comme tronquée).
+     * @returns {boolean} `true` si une troncature est détectée, `false` sinon.
      * @private
      */
     #estEtatTronque(val, visite = new Set(), estRacine = true) {
@@ -1077,6 +1212,13 @@ Utils.register(class Logger {
         return false;
     }
 
+    /**
+     * Détermine si deux éléments d'un tableau/set peuvent être appariés lors de l'alignement LCS.
+     * @param {*} itemA - Premier élément à comparer.
+     * @param {*} itemB - Second élément à comparer.
+     * @returns {boolean} `true` si les éléments correspondent ou sont des primitives appariables.
+     * @private
+     */
     #sontElementsApparies(itemA, itemB) {
         const idA = (typeof itemA === "object" && itemA !== null ? this.#getMeta(itemA)?.id : undefined) ?? this.#extraireIdDeChaine(itemA);
         const idB = (typeof itemB === "object" && itemB !== null ? this.#getMeta(itemB)?.id : undefined) ?? this.#extraireIdDeChaine(itemB);
@@ -1101,6 +1243,13 @@ Utils.register(class Logger {
         return true;
     }
 
+    /**
+     * Détermine si deux valeurs sérialisées désignent le même élément ou la même instance.
+     * @param {*} itemA - Première valeur à comparer.
+     * @param {*} itemB - Seconde valeur à comparer.
+     * @returns {boolean} `true` si les valeurs sont identiques ou partagent le même identifiant d'instance.
+     * @private
+     */
     #sontElementsEquivalents(itemA, itemB) {
         if (itemA === itemB) return true;
         if (itemA === null || itemA === undefined || itemB === null || itemB === undefined) return false;
@@ -1225,7 +1374,7 @@ Utils.register(class Logger {
      * @returns {Array|undefined} - Le delta contenant uniquement les entrées ajoutées, supprimées ou modifiées.
      * @private
      */
-    #calculerDeltaTableau(curArr, prevArr, snapshotsMap, pileDelta, instancesVisibles, logCourant = null) {
+    #calculerDeltaTableau(curArr, prevArr, snapshotsMap, pileDelta, instancesVisibles) {
         const curMeta = this.#getMeta(curArr);
         const prevMeta = this.#getMeta(prevArr);
         const cls = curMeta?.class || prevMeta?.class;
@@ -1345,7 +1494,7 @@ Utils.register(class Logger {
      * @returns {*} Le delta entre la valeur courante et la précédente.
      * @private
      */
-    #calculerDeltaValeur(curSub, prevSub, snapshotsMap, pileDelta = new Set(), instancesVisibles = this.instancesVisibles, logCourant = null) {
+    #calculerDeltaValeur(curSub, prevSub, snapshotsMap, pileDelta = new Set(), instancesVisibles = this.instancesVisibles) {
         if (curSub === null || curSub === undefined) {
             return curSub === prevSub ? undefined : curSub;
         }
@@ -1361,7 +1510,7 @@ Utils.register(class Logger {
 
         if (idCur !== undefined && idPrev !== undefined && idCur === idPrev) {
             if (typeof curSub === "object" && curSub !== null) {
-                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub, logCourant);
+                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub);
             }
             return undefined;
         }
@@ -1380,16 +1529,16 @@ Utils.register(class Logger {
         }
 
         const curId = curMeta?.id;
-        let prevId = idPrev;
+        const prevId = idPrev;
 
         // Sous-instance d'extension avec identifiant
         if (curId !== undefined && curMeta?.class !== undefined) {
             if (prevId === curId) {
                 // Même instance : déduire les deltas internes
-                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub, logCourant);
+                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub);
             } else {
                 // Instance différente ou apparition sous une nouvelle propriété
-                const instanceDelta = this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub, logCourant);
+                const instanceDelta = this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub);
                 if (instanceDelta !== undefined) {
                     return instanceDelta;
                 }
@@ -1402,16 +1551,16 @@ Utils.register(class Logger {
 
         // Si prevSub était une instance identifiée mais curSub ne l'est pas
         if (prevId !== undefined) {
-            const subRes = this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub, logCourant);
+            const subRes = this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub);
             return subRes !== undefined ? subRes : curSub;
         }
 
         // Tableau
         if (Array.isArray(curSub)) {
             if (!Array.isArray(prevSub)) {
-                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub, logCourant);
+                return this.#calculerDeltaInstance(curSub, false, snapshotsMap, pileDelta, instancesVisibles, prevSub);
             }
-            return this.#calculerDeltaTableau(curSub, prevSub, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+            return this.#calculerDeltaTableau(curSub, prevSub, snapshotsMap, pileDelta, instancesVisibles);
         }
 
         // Objet simple sans ID d'instance
@@ -1419,7 +1568,7 @@ Utils.register(class Logger {
             const resObj = {};
             let aDesCles = false;
             for (const subKey of Object.keys(curSub)) {
-                const subDelta = this.#calculerDeltaValeur(curSub[subKey], undefined, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                const subDelta = this.#calculerDeltaValeur(curSub[subKey], undefined, snapshotsMap, pileDelta, instancesVisibles);
                 let ajoutSub = subDelta !== undefined ? subDelta : curSub[subKey];
                 if (typeof ajoutSub === "object" && ajoutSub !== null) {
                     this.#setMeta(ajoutSub, { deltaOp: "+" });
@@ -1445,7 +1594,7 @@ Utils.register(class Logger {
 
             if (aCur && !aPrev) {
                 // Clé ajoutée
-                const subDelta = this.#calculerDeltaValeur(curSub[subKey], undefined, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                const subDelta = this.#calculerDeltaValeur(curSub[subKey], undefined, snapshotsMap, pileDelta, instancesVisibles);
                 let ajoutSub = subDelta !== undefined ? subDelta : curSub[subKey];
                 if (typeof ajoutSub === "object" && ajoutSub !== null) {
                     this.#setMeta(ajoutSub, { deltaOp: "+" });
@@ -1481,7 +1630,7 @@ Utils.register(class Logger {
             } else {
                 // Clé présente dans les deux : modification de valeur
                 const prevVal = prevSub[subKey];
-                const subDelta = this.#calculerDeltaValeur(curSub[subKey], prevVal, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                const subDelta = this.#calculerDeltaValeur(curSub[subKey], prevVal, snapshotsMap, pileDelta, instancesVisibles);
                 if (subDelta !== undefined) {
                     objDelta[subKey] = subDelta;
                     aDesModifs = true;
@@ -1499,15 +1648,15 @@ Utils.register(class Logger {
     /**
      * Détermine le delta entre la valeur courante et la précédente.
      * @param {*} val - La valeur courante.
-     * @param {Boolean} estRacine - Indique si la valeur est la racine.
-     * @param {Map<Object, Object>} snapshotsMap - Map des snapshots.
-     * @param {Set} [pileDelta=new Set()] - Pile de garde contre les récursions sur deltas.
-     * @param {Set} [instancesVisibles=this.instancesVisibles] - Ensemble des ID d'instances rendues visibles dans la sérialisation.
+     * @param {boolean} estRacine - Indique si la valeur est la racine.
+     * @param {Map<Number, Object>} snapshotsMap - Map des snapshots.
+     * @param {Set<Object>} [pileDelta=new Set()] - Pile de garde contre les récursions sur deltas.
+     * @param {Set<Number>} [instancesVisibles=this.instancesVisibles] - Ensemble des ID d'instances rendues visibles dans la sérialisation.
      * @param {*} [prevOverride=undefined] - Snapshot d'état précédent provenant du parent (pour conserver le delta relatif au parent).
      * @returns {*} Le delta entre la valeur courante et la précédente.
      * @private
      */
-    #calculerDeltaInstance(val, estRacine, snapshotsMap, pileDelta = new Set(), instancesVisibles = this.instancesVisibles, prevOverride = undefined, logCourant = null) {
+    #calculerDeltaInstance(val, estRacine, snapshotsMap, pileDelta = new Set(), instancesVisibles = this.instancesVisibles, prevOverride = undefined) {
         if (val === null || val === undefined) return val;
         if (typeof val !== "object") return val;
 
@@ -1525,7 +1674,7 @@ Utils.register(class Logger {
             // Si ce n'est pas un objet d'extension identifié (pas de ID)
             if (id === undefined || !cls) {
                 if (Array.isArray(val)) {
-                    const resArr = val.map((item, idx) => this.#calculerDeltaInstance(item, false, snapshotsMap, pileDelta, instancesVisibles, Array.isArray(prevOverride) ? prevOverride[idx] : undefined, logCourant));
+                    const resArr = val.map((item, idx) => this.#calculerDeltaInstance(item, false, snapshotsMap, pileDelta, instancesVisibles, Array.isArray(prevOverride) ? prevOverride[idx] : undefined));
                     if (meta) this.#setMeta(resArr, meta);
                     return resArr;
                 }
@@ -1534,7 +1683,7 @@ Utils.register(class Logger {
                 let aDesCles = false;
                 for (const k of Object.keys(val)) {
                     const prevSubOverride = (prevOverride && typeof prevOverride === "object") ? prevOverride[k] : undefined;
-                    const subRes = this.#calculerDeltaInstance(val[k], false, snapshotsMap, pileDelta, instancesVisibles, prevSubOverride, logCourant);
+                    const subRes = this.#calculerDeltaInstance(val[k], false, snapshotsMap, pileDelta, instancesVisibles, prevSubOverride);
                     if (subRes !== undefined) {
                         resObj[k] = subRes;
                         aDesCles = true;
@@ -1564,7 +1713,7 @@ Utils.register(class Logger {
                 if (Array.isArray(val)) {
                     const res = [];
                     for (let i = 0; i < val.length; i++) {
-                        const subRes = this.#calculerDeltaValeur(val[i], undefined, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                        const subRes = this.#calculerDeltaValeur(val[i], undefined, snapshotsMap, pileDelta, instancesVisibles);
                         if (subRes !== undefined) {
                             res.push(subRes);
                         }
@@ -1574,7 +1723,7 @@ Utils.register(class Logger {
                 } else {
                     const res = {};
                     for (const k of Object.keys(val)) {
-                        const subRes = this.#calculerDeltaValeur(val[k], undefined, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                        const subRes = this.#calculerDeltaValeur(val[k], undefined, snapshotsMap, pileDelta, instancesVisibles);
                         if (subRes !== undefined) {
                             res[k] = subRes;
                         }
@@ -1672,7 +1821,7 @@ Utils.register(class Logger {
                     const curSub = val[k];
                     const prevSub = prevPourDelta[k];
 
-                    const subDelta = this.#calculerDeltaValeur(curSub, prevSub, snapshotsMap, pileDelta, instancesVisibles, logCourant);
+                    const subDelta = this.#calculerDeltaValeur(curSub, prevSub, snapshotsMap, pileDelta, instancesVisibles);
                     if (subDelta !== undefined) {
                         deltaObj[k] = subDelta;
                         aDesModifs = true;
@@ -1716,7 +1865,6 @@ Utils.register(class Logger {
         const meta = this.#getMeta(val);
         const cls = meta?.class;
         const id = meta?.id;
-        const estClasseMetier = Boolean(cls && cls !== "Object" && cls !== "Array" && cls !== "Set" && cls !== "Map" && cls !== "WeakSet" && cls !== "WeakMap" && cls !== "Promise");
         const idStr = id !== undefined ? ` (ID: ${id})` : "";
         const name = cls || (Array.isArray(val) ? "Array" : "Object");
 
@@ -1784,16 +1932,17 @@ Utils.register(class Logger {
             return val;
         }
 
-        let hasContent = false;
+        // Construit le contenu comparable uniquement pour les tableaux/objets non vides
+        let estNonVide = false;
         let payload;
 
         if (Array.isArray(val)) {
-            hasContent = val.length > 0;
+            estNonVide = val.length > 0;
             payload = val;
         } else {
             const keys = Object.keys(val);
-            hasContent = keys.length > 0;
-            if (hasContent) {
+            estNonVide = keys.length > 0;
+            if (estNonVide) {
                 payload = {};
                 for (const k of keys) {
                     payload[k] = val[k];
@@ -1801,7 +1950,7 @@ Utils.register(class Logger {
             }
         }
 
-        if (hasContent) {
+        if (estNonVide) {
             const jsonStr = JSON.stringify(payload);
             const existing = id !== undefined ? undefined : ctx.map.get(jsonStr);
 
@@ -1809,11 +1958,11 @@ Utils.register(class Logger {
                 const existingRefKey = typeof existing === "object" ? existing.refKey : existing;
                 const existingId = typeof existing === "object" ? existing.id : undefined;
 
-                const isSameInstance = id !== undefined && existingId !== undefined && id === existingId;
+                const estMemeInstance = id !== undefined && existingId !== undefined && id === existingId;
 
                 const prefixOp = deltaOp ? `${deltaOp} ` : "";
 
-                if (isSameInstance) {
+                if (estMemeInstance) {
                     if (cls && cls !== "Object" && cls !== "Array" && cls !== "Set" && cls !== "Map") {
                         return `${prefixOp}[${cls}${idStr}]`;
                     }
@@ -2053,13 +2202,19 @@ Utils.register(class Logger {
     }
 
     /**
+     * Formate une entrée de log complète en appliquant deltas, déduplication, références et mise en forme.
+     * @param {Object} log - L'entrée de log brute provenant de l'historique.
+     * @param {Map<Number, Object>} snapshotsMap - Map des snapshots maintenue pendant la passe courante.
+     * @param {Set<string>} clesCitees - Ensemble des clés de référence citées.
+     * @param {Object} ctx - Contexte de gestion des références (`{ map, nextIndex, estDetection }`).
+     * @param {Set<Number>} [instancesVisibles=this.instancesVisibles] - Identifiants d'instances déjà visibles.
+     * @returns {{ entete: string, args: Array<string>, fullStack: string|undefined, body: string }} L'entrée formatée.
      * @private
      */
     #formaterLogAvecDeltas(log, snapshotsMap, clesCitees, ctx, instancesVisibles = this.instancesVisibles) {
         const typeStr = log.type.toUpperCase();
         const formattedArgs = [];
         const dejaVusLog = new Set();
-        const logTitre = Array.isArray(log.arguments) && typeof log.arguments[0] === "string" ? log.arguments[0] : "";
 
         for (let i = 0; i < log.arguments.length; i++) {
             const arg = log.arguments[i];
@@ -2067,7 +2222,7 @@ Utils.register(class Logger {
             if (typeof arg === "object" && arg !== null) {
                 try {
                     // 1. Appliquer le delta en premier
-                    const deltaVal = this.#calculerDeltaInstance(arg, true, snapshotsMap, new Set(), instancesVisibles, undefined, log);
+                    const deltaVal = this.#calculerDeltaInstance(arg, true, snapshotsMap, new Set(), instancesVisibles);
                     // 2. Duplication et circularité en parallèle
                     const dupCircVal = this.#traiterDuplicationEtCircularite(deltaVal, new Set(), dejaVusLog);
                     // 3. Référencement
@@ -2112,9 +2267,11 @@ Utils.register(class Logger {
 
     /**
      * Met à jour la progression de la jauge via la callback de manière fluide.
-     * @param {Function|null} callback
+     * @async
+     * @param {Function|null} callback - Callback recevant `(pourcentage, 100)`.
      * @param {Number} pct - Pourcentage courant (0 à 100).
-     * @param {Object} [state] - Objet d'état conservant le dernier pourcentage notifié ({ lastPct: Number }).
+     * @param {Object|null} [state=null] - Objet d'état conservant le dernier pourcentage notifié (`{ lastPct: Number }`).
+     * @returns {Promise<void>}
      * @private
      */
     async #notifyProgress(callback, pct, state = null) {
@@ -2128,10 +2285,15 @@ Utils.register(class Logger {
     }
 
     /**
-     * @private
-     */
-
-    /**
+     * Formate une liste de logs en deux passes (détection des références puis rendu final)
+     * et regroupe les entrées consécutives identiques.
+     * @async
+     * @param {Array<Object>} logsAformater - Liste des entrées de log à formater.
+     * @param {Function|null} [callbackProgression=null] - Callback de notification de progression.
+     * @param {Number} [rangeStart=1.0] - Borne inférieure de progression.
+     * @param {Number} [rangeEnd=3.7] - Borne supérieure de progression.
+     * @param {Object|null} [progressState=null] - État partagé de progression (`{ lastPct: Number }`).
+     * @returns {Promise<Array<Object>>} Tableau de logs structurés prêts au découpage.
      * @private
      */
     async #obtenirLogsFormates(logsAformater, callbackProgression = null, rangeStart = 1.0, rangeEnd = 3.7, progressState = null) {
@@ -2220,9 +2382,10 @@ Utils.register(class Logger {
     }
 
     /**
+     * Retourne l'URL relative courante (chemin, query string et fragment) sans slash initial.
+     * @returns {string} L'URL relative courante.
      * @private
      */
-
     #obtenirUrlRelative() {
         return (location.pathname + location.search + location.hash).replace(/^\/+/, '');
     }
@@ -2269,6 +2432,12 @@ Utils.register(class Logger {
         return Array.from(signatures).sort().join("|");
     }
 
+    /**
+     * Génère un hash synthétique de l'historique récent des logs et de l'URL courante
+     * pour identifier les doublons de signalements manuels.
+     * @returns {string} Le hash calculé à partir des signatures des 100 derniers logs uniques.
+     * @private
+     */
     #genererHashHFTA() {
         const vus = new Set();
         for (let i = this.historique.length - 1; i >= 0; i--) {
@@ -2290,9 +2459,10 @@ Utils.register(class Logger {
     /**
      * Poste les logs d'erreurs ou de signalements sur le forum.
      * @async
-     * @param {Error|null} erreurCatchée - L'erreur interceptée ou nulle s'il s'agit d'un signalement manuel.
-     * @param {String|null} [messageOptionnel=null] - Un message optionnel fourni par l'utilisateur.
+     * @param {Error|null} erreurCatchée - L'erreur interceptée ou `null` s'il s'agit d'un signalement manuel.
+     * @param {string|null} [messageOptionnel=null] - Un message optionnel fourni par l'utilisateur.
      * @param {Function|null} [callbackProgression=null] - Callback de progression.
+     * @returns {Promise<boolean|null>} `true` si le postage a réussi, `false` si ignoré/désactivé, `null` en cas de section ou sujet manquant.
      */
     async posterLogs(erreurCatchée, messageOptionnel = null, callbackProgression = null) {
         if (!LOGGER_ACTIF) return false;
@@ -2466,6 +2636,7 @@ Utils.register(class Logger {
 
     /**
      * Attend la fin du postage des logs en cours ou en attente.
+     * @async
      * @param {Number} [timeoutMs=60000] - Délai maximal d'attente en millisecondes pour éviter tout blocage.
      * @returns {Promise<void>}
      */
@@ -2505,8 +2676,8 @@ Utils.register(class Logger {
 
     /**
      * Enregistre un message posté et associe son ID aux clés de référence qu'il contient.
-     * @param {Number} idMessage
-     * @param {String} chunk
+     * @param {Number} idMessage - Identifiant du message publié sur le forum.
+     * @param {string} chunk - Contenu texte du message publié.
      * @private
      */
     #enregistrerMessagesEtRefs(idMessage, chunk) {
@@ -2516,7 +2687,6 @@ Utils.register(class Logger {
             if (!info.idMessage) {
                 if (this.#contenuContientRef(chunk, info.sansRefStr) || this.#contenuContientRef(chunk, info.avecRefStr)) {
                     info.idMessage = idMessage;
-                    info.chunk = chunk;
                 }
             }
         }
@@ -2595,9 +2765,11 @@ Utils.register(class Logger {
     /**
      * Identifie les clés citées dans les nouveaux logs qui n'avaient pas été publiées avec leur clé de référence lors d'un post précédent,
      * et met à jour les messages antérieurs correspondants sur le forum.
-     * @param {Number} idSujet
-     * @param {Array} logsAEnvoyer
-     * @param {Object|null} sujetInfos
+     * @async
+     * @param {Number} idSujet - Identifiant du sujet forum contenant les logs.
+     * @param {Array<Object>} logsAEnvoyer - Nouvelles entrées de log sur le point d'être publiées.
+     * @param {Object|null} sujetInfos - Informations et messages déjà récupérés pour ce sujet.
+     * @returns {Promise<void>}
      * @private
      */
     async #mettreAJourReferencesRetroactives(idSujet, logsAEnvoyer, sujetInfos) {
@@ -2663,11 +2835,12 @@ Utils.register(class Logger {
     }
 
     /**
-     * Met à jour les logs d'un sujet existant (uniquement par la même instance de Logger)
-     * @private
+     * Met à jour les logs d'un sujet existant (uniquement par la même instance de Logger).
      * @async
-     * @param {Number} idSujet
-     * @param {String|null} [messageOptionnel=null]
+     * @param {Number} idSujet - Identifiant du sujet existant à compléter.
+     * @param {string|null} [messageOptionnel=null] - Message utilisateur optionnel à ajouter à la description.
+     * @returns {Promise<boolean>} `true` une fois la mise à jour terminée.
+     * @private
      */
     async #mettreAJourLogsSujetExistant(idSujet, messageOptionnel = null) {
         const pseudo = await monProfilJoueur.lire('Pseudo');
@@ -2721,14 +2894,15 @@ Utils.register(class Logger {
 
     /**
      * Envoie tous les logs d'une traite (pour un nouveau sujet).
-     * Si 'erreurCatchée' est fournie (signalement automatique), seuls les logs dans le périmètre
-     * défini par LOGGER_PERIMETRE_STACK_DISTANCE sont envoyés.
-     * @private
+     * Si `erreurCatchée` est fournie (signalement automatique), seuls les logs dans le périmètre
+     * défini par `LOGGER_PERIMETRE_STACK_DISTANCE` sont envoyés.
      * @async
-     * @param {Number} idSujet
-     * @param {Error|null} [erreurCatchée=null]
-     * @param {Function|null} [callbackProgression=null]
-     * @param {Object|null} [progressState=null]
+     * @param {Number} idSujet - Identifiant du sujet créé sur le forum.
+     * @param {Error|null} [erreurCatchée=null] - Erreur ayant déclenché le signalement automatique.
+     * @param {Function|null} [callbackProgression=null] - Callback de progression.
+     * @param {Object|null} [progressState=null] - État partagé de progression (`{ lastPct: Number }`).
+     * @returns {Promise<boolean>} `true` une fois tous les messages envoyés.
+     * @private
      */
     async #envoyerTousLesLogs(idSujet, erreurCatchée = null, callbackProgression = null, progressState = null) {
         if (!progressState) progressState = { lastPct: -1 };
@@ -2787,12 +2961,26 @@ Utils.register(class Logger {
         return true;
     }
 
+    /**
+     * Estime la taille échappée de deux segments combinés par un séparateur.
+     * @param {string} a - Premier segment.
+     * @param {string} b - Second segment.
+     * @param {string} [sep="\n"] - Séparateur intercalé entre les deux segments.
+     * @returns {Number} Taille échappée estimée de la chaîne résultante.
+     * @private
+     */
     #estimerTailleCombinee(a, b, sep = "\n") {
         if (!a) return Utils.estimerTailleEchappee(b);
         if (!b) return Utils.estimerTailleEchappee(a);
         return Utils.estimerTailleEchappee(a + sep + b);
     }
 
+    /**
+     * Indique si une ligne correspond à un en-tête d'objet ou d'instance sérialisé.
+     * @param {string} line - Ligne à tester.
+     * @returns {boolean} `true` si la ligne ouvre une structure ou identifie une instance.
+     * @private
+     */
     #estLigneEnTeteObjet(line) {
         if (!line) return false;
         const trimmed = line.trim();
@@ -2805,16 +2993,35 @@ Utils.register(class Logger {
             || /^(?:[+-]\s+)?(?:"[^"]+"|\w+):\s*\[ID:\s*\d+\]$/.test(trimmed);
     }
 
+    /**
+     * Indique si une ligne correspond à une accolade ou un crochet de fermeture seul.
+     * @param {string} line - Ligne à tester.
+     * @returns {boolean} `true` si la ligne ferme un bloc JSON/structure.
+     * @private
+     */
     #estLigneFinStructure(line) {
         if (!line) return false;
         const trimmed = line.trim();
         return trimmed === "}" || trimmed === "}," || trimmed === "]" || trimmed === "]," || trimmed === "};";
     }
 
+    /**
+     * Indique si une ligne est un en-tête d'objet ou une fermeture de structure à ne pas isoler.
+     * @param {string} line - Ligne à tester.
+     * @returns {boolean} `true` si la ligne ne doit pas constituer un point de scission immédiat.
+     * @private
+     */
     #estLigneInseparableFinOuEnTete(line) {
         return this.#estLigneEnTeteObjet(line) || this.#estLigneFinStructure(line);
     }
 
+    /**
+     * Retire et retourne la dernière ligne (ou paire en-tête + ouvrante) si elle risque
+     * de se retrouver orpheline en fin de chunk.
+     * @param {Array<string>} lns - Tableau des lignes du chunk en cours (modifié en place si extraction).
+     * @returns {string|null} Le bloc d'en-tête extrait, ou `null` s'il n'y a rien à détacher.
+     * @private
+     */
     #extraireFinInseparable(lns) {
         if (!lns || lns.length === 0) return null;
         const derLigne = lns[lns.length - 1];
@@ -3151,13 +3358,14 @@ Utils.register(class Logger {
      * 1. Entre logs
      * 2. Entre arguments de log
      * 3. À la jonction entre objets sérialisés de 1er niveau, puis 2e niveau, etc.
+     * @async
+     * @param {Array<Object>|string} logs - Liste de logs structurés ou chaîne brute (rétro-compatibilité).
+     * @param {Function|null} [callbackProgression=null] - Callback de progression.
+     * @param {Number} [rangeStart=0.8] - Borne inférieure de progression.
+     * @param {Number} [rangeEnd=4.0] - Borne supérieure de progression.
+     * @param {Object|null} [progressState=null] - État partagé de progression (`{ lastPct: Number }`).
+     * @returns {Promise<Array<string>>} Liste des chunks prêts à l'envoi.
      * @private
-     * @param {Array<Object>|String} logs - Liste de logs structurés ou chaîne brute (rétro-compatibilité)
-     * @param {Function|null} [callbackProgression=null]
-     * @param {Number} [rangeStart=0.8]
-     * @param {Number} [rangeEnd=4.0]
-     * @param {Object|null} [progressState=null]
-     * @returns {Array<String>}
      */
     async #decouperLogsEnChunks(logs, callbackProgression = null, rangeStart = 0.8, rangeEnd = 4.0, progressState = null) {
         const tailleMaxChunk = Math.floor(MESSAGE_MAX_LENGTH * 0.5);
@@ -3426,9 +3634,13 @@ Utils.register(class Logger {
     }
 
     /**
+     * Enveloppe le constructeur d'une classe dans un `Proxy` pour journaliser ses entrées,
+     * sorties et exceptions.
+     * @param {Function} classe - Le constructeur de la classe à instrumenter.
+     * @param {string} nomClasse - Nom de la classe affiché dans les logs.
+     * @returns {Function} Le `Proxy` instrumenté, ou la valeur d'origine si non instrumentable.
      * @private
      */
-
     #instrumenterConstructeur(classe, nomClasse) {
         if (typeof classe !== 'function' || !classe.prototype) return classe;
 
@@ -3460,9 +3672,12 @@ Utils.register(class Logger {
     }
 
     /**
+     * Instrumente les méthodes d'instance et statiques d'une classe afin de tracer
+     * leurs appels, valeurs de retour (y compris promesses) et exceptions.
+     * @param {Function} classe - La classe cible à instrumenter.
+     * @param {string} nomClasse - Nom de la classe affiché dans les logs.
      * @private
      */
-
     #instrumenterObject(classe, nomClasse) {
         if (!classe) return;
 
@@ -3545,6 +3760,12 @@ Utils.register(class Logger {
         instrumenterMembres(classe, true);
     }
 
+    /**
+     * Découvre et instrumente toutes les classes enregistrées du framework (hors `Logger`)
+     * afin de tracer automatiquement leurs constructeurs et méthodes.
+     * @async
+     * @returns {Promise<void>}
+     */
     async instrumenterClassesFramework() {
         const excludedClasses = [this.constructor.name];
         const classesMap = await Utils.decouvrirClasses();
@@ -3577,5 +3798,5 @@ Utils.register(class Logger {
     }
 });
 
-// surcharge automatique au chargement du fichier
+// Surcharge automatique de la console et des promesses au chargement du fichier
 Logger.surcharge();

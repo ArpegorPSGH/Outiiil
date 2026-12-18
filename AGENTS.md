@@ -13,9 +13,10 @@ Avant d'analyser, planifier ou modifier le projet, vous **DEVEZ** consulter la d
 - **[`documentation/utilisation.md`](documentation/utilisation.md)** : fonctionnalités visibles côté utilisateur.
 
 ### Documentation technique auto-générée (API et diagrammes)
-- **Locale (`.doc_build/src/`)** : `index.md`, `api/` (classes et globales), `diagrammes/classes/` et `diagrammes/flux/` (chargements de pages et interactions). Si absente ou périmée, exécutez `python scripts/build_docs.py` avant consultation.
+- **Locale (`.doc_build/src/`)** : `index.md`, `api/` (classes et globales), `diagrammes/classes/` et `diagrammes/flux/` (chargements de pages et interactions). Si absente ou périmée, exécutez `python scripts/build_docs.py` ([`scripts/build_docs.py`](scripts/build_docs.py)) avant consultation.
 - **En ligne (dernière release)** : [https://arpegorpsgh.github.io/Outiiil/doc/](https://arpegorpsgh.github.io/Outiiil/doc/) *(reflète `release`, pas l'état local de `dev`)*.
 
 ## 2. Restrictions critiques
 
-- **Aucune release sans autorisation expresse :** Sauf demande ou autorisation **expresse et explicite** de l'utilisateur, vous **NE DEVEZ PAS** lancer de release (`python scripts/release.py`), ni exécuter de rollback (`python scripts/rollback.py`), ni pousser vers la branche `release` ou publier une release GitHub.
+- **Aucune release sans autorisation expresse :** Sauf demande ou autorisation **expresse et explicite** de l'utilisateur, vous **NE DEVEZ PAS** lancer de release (`python scripts/release.py` via [`scripts/release.py`](scripts/release.py)), ni exécuter de rollback (`python scripts/rollback.py` via [`scripts/rollback.py`](scripts/rollback.py)), ni pousser vers la branche `release` ou publier une release GitHub.
+- **Aucun commit ni push sur `dev` sans autorisation expresse :** Sauf demande ou autorisation **expresse et explicite** de l'utilisateur, vous **NE DEVEZ PAS** effectuer de commit ni de push sur la branche `dev`.

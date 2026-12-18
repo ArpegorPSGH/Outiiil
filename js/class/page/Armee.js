@@ -1,18 +1,31 @@
 /*
  * Armee.js
- * Hraesvelg
+ * Page d'extension pour /Armee.php (statistiques d'armée, antisonde et suivi des attaques).
  **********************************************************************/
 
 /**
-* Classe de fonction pour la page /Armee.php.
-*
-* @class PageArmee
-* @constructor
-*/
+ * Classe de page pour `/Armee.php`.
+ * Enrichit le tableau des unités (totaux, temps HOF/relatif, placement antisonde,
+ * lignes de statistiques et suivi des attaques en cours pour Compte+).
+ *
+ * @class PageArmee
+ * @extends Page
+ */
 Utils.register(class PageArmee extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {string}
+     */
     static URIs = "/Armee.php";
 
-
+    /**
+     * Liste ordonnée des fonctionnalités locales exécutées au chargement de la page.
+     *
+     * @static
+     * @type {Array<Function>}
+     */
     static FONCTIONNALITES = [
         this.prototype.recupereArmeeTdc,
         this.prototype.recupereArmeeDome,
@@ -24,65 +37,87 @@ Utils.register(class PageArmee extends Page {
         this.prototype.afficherHoF,
         this.prototype.afficherStatistique
     ];
+    /**
+    * Armée stationnée sur le terrain de chasse.
+        *
+        * @protected
+        * @type {Armee|null}
+        */
+    _armeeTdc = null;
+    /**
+     * Armée stationnée dans le dôme.
+     *
+     * @protected
+     * @type {Armee|null}
+     */
+    _armeeDome = null;
+    /**
+     * Armée stationnée dans la loge impériale.
+     *
+     * @protected
+     * @type {Armee|null}
+     */
+    _armeeLoge = null;
+    /**
+     * Nombre d'attaques et de renforts actuellement en cours.
+     *
+     * @protected
+     * @type {number}
+     */
+    _nbAttaque = null;
 
+    /**
+     * Initialise les conteneurs d'armées et compte les attaques ou renforts en cours.
+     */
     constructor() {
         super();
-        /**
-        * Armée sur le terrain.
-        *
-        * @property armeeTdc
-        * @type Class
-        */
-        this._armeeTdc = null;
-        /**
-        * Armée en dome.
-        *
-        * @property armeeDome
-        * @type Class
-        */
-        this._armeeDome = null;
-        /**
-        * Armée en loge.
-        *
-        * @property armeeLoge
-        * @type Class
-        */
-        this._armeeLoge = null;
-        /**
-        * Nombre d'attaque en cours.
-        *
-        * @property nbAttaque
-        * @type Integer
-        */
         this._nbAttaque = $j("#centre").text().split(/- Vous allez attaquer|- Des renforts arrivent/g).length - 1;
     }
 
+    /**
+     * Affiche le nombre d'attaques en cours et le nombre restant selon la vitesse d'attaque.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async afficherAttaquesRestantes() {
+        // La recherche d'indice 6 correspond à la vitesse d'attaque (VA + 1 emplacements max)
         let recherche = await monProfilJoueur.lire('Niveaux Recherches');
-        // Affichage du nombre d'attaque restante
         $j("h3:eq(2)").append(` ${this._nbAttaque}, reste : ${(recherche[6] + 1 - this._nbAttaque)}.</p>`);
     }
 
+    /**
+     * Affiche le nombre total d'unités réparties entre TDC, dôme et loge.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async afficherTotalUnite() {
-        // Affichage du nombre total d'unité
         $j("h3:first").append(` (${numeral(this._armeeTdc.getSommeUnite() + this._armeeDome.getSommeUnite() + this._armeeLoge.getSommeUnite()).format()})</p>`);
     }
 
+    /**
+     * Ajoute le bouton permettant de replacer automatiquement les unités en configuration antisonde.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async boutonAntisonde() {
-        // Bouton antisonde
+        // Injection du bouton dans l'en-tête du tableau d'armée
         $j(".simulateur:eq(0) tr:eq(0)").after(`<tr><td colspan="10" class='right'><button id='o_replaceArmee' class='o_button f_success'>Replacer l'armée</button></td></tr>`);
+        /** @sequence Replacer l'armée avec les antisondes configurées */
         $j("#o_replaceArmee").click(() => {
             if (this._armeeLoge.getSommeUnite() + this._armeeDome.getSommeUnite() + this._armeeTdc.getSommeUnite()) {
                 let premiereUnite = this.#indicePremiereUnite();
                 let nbUniteDispo = this._armeeLoge.unite[premiereUnite] + this._armeeDome.unite[premiereUnite] + this._armeeTdc.unite[premiereUnite];
-                // si j'ai assez d'unité pour mettre les antisonde en param
+                // Cas où l'effectif couvre les seuils d'antisonde configurés par l'utilisateur
                 if (nbUniteDispo >= monProfilUtilisateur.parametre["uniteAntisondeDome"].valeur + monProfilUtilisateur.parametre["uniteAntisondeTerrain"].valeur) {
-                    // si les unités en terrain et dome ne sont pas dans les bornes dasn antisonde on replace tout sinon on est bon
                     if (!this.#estPlacePourAntiSonde(premiereUnite, monProfilUtilisateur.parametre["uniteAntisondeTerrain"].valeur, monProfilUtilisateur.parametre["uniteAntisondeDome"].valeur))
                         this.#placerAntisondeSuffisant(premiereUnite, nbUniteDispo);
                     else
                         $j.toast({ ...TOAST_INFO, text: "Votre armée est déjà placée correctement." });
                 } else {
+                    // Cas de repli avec 1 unité en TDC et ~30 % en dôme lorsque l'effectif est insuffisant
                     if (!this.#estPlacePourAntiSonde(premiereUnite, 1, nbUniteDispo * 0.3))
                         this.#placerAntisondeInsuffisant(premiereUnite, nbUniteDispo);
                     else
@@ -94,15 +129,21 @@ Utils.register(class PageArmee extends Page {
         });
     }
 
+    /**
+     * Affiche le temps de ponte HOF (TDP 0) et le temps relatif (au TDP du joueur) de l'armée.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async afficherHoF() {
-        // Affichage du temps Hof de votre armée
         $j(".simulateur:first").append("<tr><td colspan=10>Temps <span class='gras' title='Hall Of Fame' >HOF : " + Utils.shortcutTime(this._armeeTdc.getTemps(0) + this._armeeDome.getTemps(0) + this._armeeLoge.getTemps(0)) + "</span>, Temps relatif : <span class='gras'>" + Utils.shortcutTime(this._armeeTdc.getTemps(await monProfilJoueur.getTDP()) + this._armeeDome.getTemps(await monProfilJoueur.getTDP()) + this._armeeLoge.getTemps(await monProfilJoueur.getTDP())) + "</span></td></tr>");
     }
+
     /**
-    * Initialise l'armée en terrain de chasse.
-    *
-    * @method recupereArmeeTdc
-    */
+     * Extrait et initialise l'armée stationnée sur le terrain de chasse.
+     *
+     * @returns {void}
+     */
     recupereArmeeTdc() {
         let unites = {};
         $j(".simulateur tr[align=center]:lt(14)").each((i, elt) => {
@@ -111,11 +152,12 @@ Utils.register(class PageArmee extends Page {
         });
         this._armeeTdc = new Armee({ unite: unites });
     }
+
     /**
-    * Initialise l'armée en dome.
-    *
-    * @method recupereArmeeDome
-    */
+     * Extrait et initialise l'armée stationnée dans le dôme.
+     *
+     * @returns {void}
+     */
     recupereArmeeDome() {
         let unites = {};
         $j(".simulateur tr[align=center]:lt(14)").each((i, elt) => {
@@ -127,11 +169,12 @@ Utils.register(class PageArmee extends Page {
         });
         this._armeeDome = new Armee({ unite: unites });
     }
+
     /**
-    * Initialise l'armée en loge.
-    *
-    * @method recupereArmeeLoge
-    */
+     * Extrait et initialise l'armée stationnée dans la loge impériale.
+     *
+     * @returns {void}
+     */
     recupereArmeeLoge() {
         let unites = {};
         $j(".simulateur tr[align=center]:lt(14)").each((i, elt) => {
@@ -140,31 +183,40 @@ Utils.register(class PageArmee extends Page {
         });
         this._armeeLoge = new Armee({ unite: unites });
     }
+
     /**
-    * @private
-    */
+     * Retourne l'indice de la première unité disponible (utilisée comme antisonde).
+     *
+     * @private
+     * @returns {number} Indice de la première unité présente, ou `-1` si l'armée est vide.
+     */
     #indicePremiereUnite() {
-        // on trouve d'abord la premiere unite dispo c'est elle qui sert d'antisonde
         for (let i = 0; i < this._armeeTdc.unite.length; i++)
             if (this._armeeTdc.unite[i] + this._armeeDome.unite[i] + this._armeeLoge.unite[i])
                 return i;
         return -1;
     }
+
     /**
-    * @private
-    */
+     * Vérifie si l'armée respecte déjà le placement d'antisonde souhaité.
+     *
+     * @private
+     * @param {number} indUnite - Indice de l'unité servant d'antisonde.
+     * @param {number} nbUniteTerrain - Seuil maximal d'antisonde sur le terrain de chasse.
+     * @param {number} nbUniteDome - Seuil maximal d'antisonde dans le dôme.
+     * @returns {boolean} `true` si aucune unité hors antisonde n'est exposée et que les bornes [90 %, 100 %] sont respectées.
+     */
     #estPlacePourAntiSonde(indUnite, nbUniteTerrain, nbUniteDome) {
         if (indUnite != -1) {
-            // si on a des unites autres que la premiere en terrain ou dome on est mal place
+            // Aucune autre unité que la première ne doit rester en terrain ou en dôme
             for (let i = 0; i < this._armeeTdc.unite.length; i++) {
                 if (this._armeeTdc.unite[i] > 0 && i != indUnite)
                     return false;
                 if (this._armeeDome.unite[i] > 0 && i != indUnite)
                     return false;
             }
-            // si on assez d'unite on doit respecter les bornes
+            // Si l'effectif total dépasse la cible, vérifie la tolérance de -10 % sur chaque emplacement
             if (this._armeeTdc.unite[indUnite] + this._armeeDome.unite[indUnite] + this._armeeLoge.unite[indUnite] > nbUniteTerrain + nbUniteDome) {
-                // si la premiere unite n'est pas dans les bornes on est mal place
                 if (this._armeeDome.unite[indUnite] > nbUniteDome || this._armeeDome.unite[indUnite] < nbUniteDome * 0.9 || this._armeeTdc.unite[indUnite] > nbUniteTerrain || this._armeeTdc.unite[indUnite] < nbUniteTerrain * 0.9)
                     return false;
             }
@@ -172,21 +224,28 @@ Utils.register(class PageArmee extends Page {
         } else
             return false;
     }
+
     /**
-    * @private
-    */
+     * Rapatrie l'armée en loge puis déploie aléatoirement entre 90 % et 100 % des seuils d'antisonde configurés.
+     *
+     * @private
+     * @param {number} indUnite - Indice de l'unité servant d'antisonde.
+     * @param {number} nbTroupeDispo - Nombre total d'unités disponibles pour cette antisonde.
+     * @returns {PageArmee} Instance courante.
+     */
     #placerAntisondeSuffisant(indUnite, nbTroupeDispo) {
         let securite = $j("#t").attr("name") + "=" + $j("#t").val();
+        // Rapatriement préalable de toutes les troupes en loge avant redistribution séquentielle
         $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?deplacement=3&" + securite, (data) => {
+            // Table de correspondance entre l'indice logique de l'unité et son identifiant serveur
             let correspondanceUnite = [0, 1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11];
-            // si on a pas assez de troupes on prend un nombre au hasard
+            // Tirage aléatoire dans [90 %, 100 %] pour éviter un montant fixe prévisible
             let nbTroupes = Math.round(Math.random() * (monProfilUtilisateur.parametre["uniteAntisondeDome"].valeur - monProfilUtilisateur.parametre["uniteAntisondeDome"].valeur * 0.9) + monProfilUtilisateur.parametre["uniteAntisondeDome"].valeur * 0.9);
             if (nbTroupeDispo < nbTroupes) nbTroupes = Math.round(Math.random() * (nbTroupeDispo - nbTroupeDispo * 0.9) + nbTroupeDispo * 0.9);
-            // on place l'antisonde en dome
+            // Placement de l'antisonde en dôme puis sur le terrain de chasse
             $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?Transferer=Envoyer&LieuOrigine=3&LieuDestination=2&ChoixUnite=unite" + correspondanceUnite[indUnite] + "&nbTroupes=" + nbTroupes + "&" + securite, (data) => {
                 nbTroupeDispo -= nbTroupes;
                 nbTroupes = Math.round(Math.random() * (monProfilUtilisateur.parametre["uniteAntisondeTerrain"].valeur - monProfilUtilisateur.parametre["uniteAntisondeTerrain"].valeur * 0.9) + monProfilUtilisateur.parametre["uniteAntisondeTerrain"].valeur * 0.9);
-                // si on a pas assez de troupes on prend un nombre au hasard
                 if (nbTroupeDispo < nbTroupes) nbTroupes = Math.round(Math.random() * (nbTroupeDispo - nbTroupeDispo * 0.9) + nbTroupeDispo * 0.9);
                 $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?Transferer=Envoyer&LieuOrigine=3&LieuDestination=1&ChoixUnite=unite" + correspondanceUnite[indUnite] + "&nbTroupes=" + nbTroupes + "&" + securite, (data) => {
                     location = "/Armee.php";
@@ -195,14 +254,20 @@ Utils.register(class PageArmee extends Page {
         });
         return this;
     }
+
     /**
-    * @private
-    */
+     * Rapatrie l'armée en loge puis place une antisonde minimale (30 % en dôme, 1 unité en TDC).
+     *
+     * @private
+     * @param {number} indUnite - Indice de l'unité servant d'antisonde.
+     * @param {number} nbTroupeDispo - Nombre total d'unités disponibles pour cette antisonde.
+     * @returns {PageArmee} Instance courante.
+     */
     #placerAntisondeInsuffisant(indUnite, nbTroupeDispo) {
         let securite = $j("#t").attr("name") + "=" + $j("#t").val();
+        // Rapatriement préalable de toutes les troupes en loge avant placement minimal
         $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?deplacement=3&" + securite, (data) => {
             let correspondanceUnite = [0, 1, 2, 3, 4, 5, 13, 6, 7, 8, 9, 12, 10, 11];
-            // on place l'antisonde en dome
             $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?Transferer=Envoyer&LieuOrigine=3&LieuDestination=2&ChoixUnite=unite" + correspondanceUnite[indUnite] + "&nbTroupes=" + Math.round(nbTroupeDispo * 0.3) + "&" + securite, (data) => {
                 $j.post("https://" + Utils.serveur + ".fourmizzz.fr/Armee.php?Transferer=Envoyer&LieuOrigine=3&LieuDestination=1&ChoixUnite=unite" + correspondanceUnite[indUnite] + "&nbTroupes=1&" + securite, (data) => {
                     location = "/Armee.php";
@@ -211,14 +276,16 @@ Utils.register(class PageArmee extends Page {
         });
         return this;
     }
+
     /**
-    * Ajoute les fonctionnalités du compte+. Affiche les infos sur l'armée et les fléches dans le tableau des unités.
-    *
-    * @method plus
-    */
+     * Ajoute les fonctionnalités de substitution Compte+ : flèches de transfert, lignes de stats et suivi des attaques.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async plus() {
         if (Utils.comptePlus) return;
-        // Affiche les fléches de deplacement des unités
+        // Injection des flèches de déplacement rapide entre TDC (1), dôme (2) et loge (3)
         $j(".simulateur td").each((i, elt) => {
             if (/^[0-9,]+$/.test($j(elt).text().replace(/ /g, ''))) {
                 let info = $j(elt).find('span').attr('id').replace(/\(|\)/g, '');
@@ -233,30 +300,31 @@ Utils.register(class PageArmee extends Page {
                 }
             }
         });
-        // Affichage des infos sur l'armée selon son placement
+        // Ajout des lignes récapitulatives (vie, attaque, défense, consommation)
         await this.#afficherLigneVie();
         this.#afficherLigneAttaque();
         await this.#afficherLigneDefense();
         this.#afficherLigneConsommation();
-        // Sauvegarde des attaques en cours
+        // Extraction des attaques en cours et affichage de leur heure de retour arrondie à la minute RC
         let listeAttaque = new Array();
         $j("span[id^='attaque_']").each((i, elt) => {
             if ($j(elt).prev().find("a").length) { // attaque normale
                 listeAttaque.push({ "cible": $j(elt).prev().text(), "exp": moment().add($j(elt).next().text().split(",")[0].split("(")[1], 's') });
-                // Affichage du retour
                 $j(elt).after(`<span class='small'> - Retour le ${Utils.roundMinute($j(elt).next().text().split(",")[0].split("(")[1]).format("D MMM YYYY à HH[h]mm")}</span>`);
             } else // renfort
                 $j(elt).after(`<span class='small'> - Retour le ${Utils.roundMinute($j(elt).next().next().text().split(",")[0].split("(")[1]).format("D MMM YYYY à HH[h]mm")}</span>`);
         });
-        // Verification si les données sont deja enregistré
+        // Synchronisation avec la boîte Compte+ si les données ont changé
         this.#saveAttaque(listeAttaque);
     }
+
     /**
-    * Affiche les informations supplémentaires sur la vie des armées.
-    *
-    * @private
-    * @method #afficherLigneVie
-    */
+     * Ajoute les lignes de vie (avec et sans bonus) au tableau d'armée, basculables au clic.
+     *
+     * @private
+     * @async
+     * @returns {Promise<void>}
+     */
     async #afficherLigneVie() {
         let recherche = await monProfilJoueur.lire('Niveaux Recherches');
         let bouclier = recherche[1];
@@ -273,14 +341,17 @@ Utils.register(class PageArmee extends Page {
 			 <td colspan=3>${IMG_VIE} ${numeral(this._armeeLoge.getBaseVie()).format()}</td>
 			 </tr>`;
         $j(".simulateur tr[align=center]:last").after(line);
+        /** @sequence Basculer l'affichage des vies avec et sans bonus */
         $j(".vie").click(() => { $j(".vie").toggle(); });
     }
+
     /**
-    * Affiche les informations supplémentaires sur l'attaque des armées.
-    *
-    * @private
-    * @method #afficherLigneAttaque
-    */
+     * Ajoute les lignes de dégâts en attaque (avec et sans bonus) au tableau d'armée, basculables au clic.
+     *
+     * @private
+     * @async
+     * @returns {Promise<void>}
+     */
     async #afficherLigneAttaque() {
         let recherche = await monProfilJoueur.lire('Niveaux Recherches');
         let armes = recherche[2];
@@ -297,14 +368,17 @@ Utils.register(class PageArmee extends Page {
 			 <td colspan=3>${IMG_ATT} ${numeral(this._armeeLoge.getBaseAtt()).format()}</td>
 			 </tr>`;
         $j(".simulateur tr[align=center]:last").after(line);
+        /** @sequence Basculer l'affichage des dégâts d'attaque avec et sans bonus */
         $j(".att").click(() => { $j(".att").toggle(); });
     }
+
     /**
-    * Affiche les informations supplémentaires sur la defense des armées.
-    *
-    * @private
-    * @method #afficherLigneDefense
-    */
+     * Ajoute les lignes de dégâts en défense (avec et sans bonus) au tableau d'armée, basculables au clic.
+     *
+     * @private
+     * @async
+     * @returns {Promise<void>}
+     */
     async #afficherLigneDefense() {
         let recherche = await monProfilJoueur.lire('Niveaux Recherches');
         let armes = recherche[2];
@@ -321,14 +395,16 @@ Utils.register(class PageArmee extends Page {
 			 <td colspan=3>${IMG_DEF} ${numeral(this._armeeLoge.getBaseDef()).format()}</td>
 			 </tr>`;
         $j(".simulateur tr[align=center]:last").after(line);
+        /** @sequence Basculer l'affichage des dégâts de défense avec et sans bonus */
         $j(".def").click(() => { $j(".def").toggle(); });
     }
+
     /**
-    * Affiche les informations supplémentaires sur la consommation des armées.
-    *
-    * @private
-    * @method #afficherLigneConsommation
-    */
+     * Ajoute la ligne de consommation journalière par emplacement au tableau d'armée.
+     *
+     * @private
+     * @returns {void}
+     */
     #afficherLigneConsommation() {
         let line = `<tr align='center' class='ligne_paire'>
 			 <td>Consommation Journalière</td>
@@ -338,8 +414,13 @@ Utils.register(class PageArmee extends Page {
 			 </tr>`;
         $j(".simulateur tr[align=center]:last").after(line);
     }
+
     /**
-    */
+     * Affiche un bloc récapitulatif des statistiques globales (non XP et total, hors/avec bonus).
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async afficherStatistique() {
         let recherche = await monProfilJoueur.lire('Niveaux Recherches');
         let bouclier = recherche[1], armes = recherche[2];
@@ -355,13 +436,16 @@ Utils.register(class PageArmee extends Page {
         </div>`);
         $j("#o_statArmee").width($j(".simulateur:first").width());
     }
+
     /**
-    * Verifie les attaques en cours avec ce qui est sauvegarder.
-    *
-    * @private
-    * @method #saveAttaque
-    */
+     * Compare les attaques en cours à celles sauvegardées et met à jour la boîte Compte+ si nécessaire.
+     *
+     * @private
+     * @param {Array<{cible: string, exp: moment.Moment}>} listeAttaque - Liste des attaques détectées sur la page.
+     * @returns {PageArmee} Instance courante.
+     */
     #saveAttaque(listeAttaque) {
+        // Tolérance d'une seconde sur la date d'arrivée pour éviter les sauvegardes redondantes
         if (!boiteComptePlus.hasOwnProperty("attaque") || boiteComptePlus.attaque.length != listeAttaque.length || boiteComptePlus.attaque[0]["cible"] != listeAttaque[0]["cible"] || listeAttaque[0]["exp"].diff(boiteComptePlus.attaque[0]["exp"], 's') > 1 && !Utils.comptePlus && $j("#boiteComptePlus").length) {
             boiteComptePlus.attaque = listeAttaque;
             boiteComptePlus.startAttaque = moment();

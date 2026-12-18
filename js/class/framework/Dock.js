@@ -1,16 +1,86 @@
 /**
-* Classe pour la gestion des différents outils globals à fourmizzz.
-*
-* @class Dock
-* @constructor
-* @extends Boite
-*/
+ * Dock.js
+ * Gère la barre d'outils globale (dock) affichée sur les pages Fourmizzz et l'ouverture de ses boîtes.
+ */
+
+/**
+ * Classe pour la gestion des différents outils globaux à Fourmizzz via la barre d'outils (dock).
+ *
+ * @class Dock
+ */
 Utils.register(class Dock {
+    // --- Propriétés privées ---
+
+    /**
+     * Code HTML du conteneur du dock et de ses boutons d'outils.
+     * @private
+     * @type {string}
+     */
+    #html = '';
+
+    /**
+     * Instance de la boîte du lanceur de ponte.
+     * @private
+     * @type {BoitePonte}
+     */
+    #boitePonte = null;
+
+    /**
+     * Instance de la boîte des outils pour chasseur.
+     * @private
+     * @type {BoiteChasse}
+     */
+    #boiteChasse = null;
+
+    /**
+     * Instance de la boîte du simulateur de combat.
+     * @private
+     * @type {BoiteCombat}
+     */
+    #boiteCombat = null;
+
+    /**
+     * Instance de la boîte du traceur de joueurs et d'alliances.
+     * @private
+     * @type {BoiteTraceur}
+     */
+    #boiteTraceur = null;
+
+    /**
+     * Instance de la boîte de la carte du serveur.
+     * @private
+     * @type {BoiteMap}
+     */
+    #boiteMap = null;
+
+    /**
+     * Instance de la boîte des paramètres utilisateur.
+     * @private
+     * @type {BoiteParametre}
+     */
+    #boiteParametre = null;
+
+    /**
+     * Instance de la boîte de signalement de bug.
+     * @private
+     * @type {BoiteSignalement}
+     */
+    #boiteSignalement = null;
+
+    /**
+     * Instance de la boîte de documentation intégrée.
+     * @private
+     * @type {BoiteDocumentation}
+     */
+    #boiteDocumentation = null;
+
+    /**
+     * Construit le dock en initialisant son gabarit HTML et les instances de boîtes associées.
+     */
     constructor() {
-        /**
-        *
-        */
-        this._html = `<div id="o_toolbarOutiiil" class="${monProfilUtilisateur.parametre["dockPosition"].valeur == "1" ? "o_toolbarBas" : "o_toolbarDroite"}" ${monProfilUtilisateur.parametre["dockVisible"].valeur == 1 ? "" : "style='display:none'"}>
+        // --- Structure HTML du dock ---
+
+        this.#html = `<div id="o_toolbarOutiiil" class="${monProfilUtilisateur.parametre["dockPosition"].valeur == "1" ? "o_toolbarBas" : "o_toolbarDroite"}" ${monProfilUtilisateur.parametre["dockVisible"].valeur == 1 ? "" : "style='display:none'"}>
             <div id="o_toolbarItem1" class="o_toolbarItem" title="Ponte"><span id="o_itemPonte" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             <div id="o_toolbarItem2" class="o_toolbarItem" title="Chasse"><span id="o_itemChasse" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             <div id="o_toolbarItem3" class="o_toolbarItem" title="Combat"><span id="o_itemCombat" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
@@ -20,52 +90,38 @@ Utils.register(class Dock {
             <div id="o_toolbarItem7" class="o_toolbarItem" title="Signaler un bug"><span id="o_itemBug" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             <div id="o_toolbarItem8" class="o_toolbarItem" title="Documentation"><span id="o_itemDoc" style="background-image: url(__IMG_SPRITE_MENU__)"/></div>
             </div>`;
-        /**
-        *
-        */
-        this._boitePonte = new BoitePonte();
-        /**
-        *
-        */
-        this._boiteChasse = new BoiteChasse();
-        /**
-        *
-        */
-        this._boiteCombat = new BoiteCombat();
-        /**
-        *
-        */
-        this._boiteTraceur = new BoiteTraceur();
-        /**
-        *
-        */
-        this._boiteMap = new BoiteMap();
-        /**
-        *
-        */
-        this._boiteParametre = new BoiteParametre();
-        /**
-        *
-        */
-        this._boiteSignalement = new BoiteSignalement();
-        /**
-         *
-         */
-        this._boiteDocumentation = new BoiteDocumentation();
+
+        // --- Instances des boîtes rattachées au dock ---
+
+        this.#boitePonte = new BoitePonte();
+        this.#boiteChasse = new BoiteChasse();
+        this.#boiteCombat = new BoiteCombat();
+        this.#boiteTraceur = new BoiteTraceur();
+        this.#boiteMap = new BoiteMap();
+        this.#boiteParametre = new BoiteParametre();
+        this.#boiteSignalement = new BoiteSignalement();
+        this.#boiteDocumentation = new BoiteDocumentation();
     }
+
     /**
-    * Affiche la boite.
-    *
-    * @method afficher
-    */
+     * Injecte le dock dans la page, configure ses infobulles et attache ses événements utilisateur.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async afficher() {
-        // Resolve the sprite URL at render time (not at constants.js load time):
-        // in production the bridge may not have set data-outiiil-base-url yet when
-        // constants.js is evaluated, so getExtensionURL() would return an empty/relative
-        // URL and the dock buttons would show as blank. Fetching it here (after the
-        // bridge is ready) fixes the race without changing dev behaviour.
+        // --- Injection du DOM et résolution du sprite ---
+
+        // Résout l'URL du sprite au moment du rendu (et non au chargement de constants.js) :
+        // en production, le bridge peut ne pas encore avoir défini data-outiiil-base-url lors
+        // de l'évaluation de constants.js, auquel cas getExtensionURL() renverrait une URL
+        // vide ou relative et les boutons du dock apparaîtraient vides. La récupérer ici
+        // (une fois le bridge prêt) corrige cette course sans modifier le comportement en dev.
         const SPRITE_URL = Utils.getExtensionURL("images/sprite_menu.png");
-        $j("body").append(this._html.replace(/__IMG_SPRITE_MENU__/g, SPRITE_URL));
+        $j("body").append(this.#html.replace(/__IMG_SPRITE_MENU__/g, SPRITE_URL));
+
+        // --- Initialisation des infobulles selon l'ancrage du dock ---
+
         $j(".o_toolbarDroite .o_toolbarItem").tooltip({
             tooltipClass: "warning-tooltip",
             content: function () { return $j(this).prop("title"); },
@@ -78,15 +134,19 @@ Utils.register(class Dock {
             position: { my: "center top", at: "center bottom+10" },
             hide: { effect: "fade", duration: 10 }
         });
-        // selon la pref on cache l'element
+
+        // --- Gestion de l'affichage dynamique au survol du bord de l'écran ---
+
+        // Si le dock est configuré en mode masqué, il apparaît lorsque le curseur s'approche du bord correspondant
         if (monProfilUtilisateur.parametre["dockVisible"].valeur == "0") {
+            /** @sequence Révéler ou masquer le dock au déplacement du pointeur */
             $j(document).mousemove((e) => {
-                if (monProfilUtilisateur.parametre["dockPosition"].valeur == "1") { // boite en bas
+                if (monProfilUtilisateur.parametre["dockPosition"].valeur == "1") { // Dock positionné en bas
                     if ($j(window).height() - e.pageY < 60)
                         $j("#o_toolbarOutiiil").slideDown(500);
                     else
                         $j("#o_toolbarOutiiil").slideUp(500);
-                } else { // boite à droite
+                } else { // Dock positionné à droite
                     if ($j(window).width() - e.pageX < 60)
                         $j("#o_toolbarOutiiil").show("slide", { direction: "right" }, 500);
                     else
@@ -94,33 +154,36 @@ Utils.register(class Dock {
                 }
             });
         }
-        // evenement sur le clic d'un item de la boite d'outil
+
+        // --- Gestion du clic sur les boutons d'outils du dock ---
+
+        /** @sequence Ouvrir la boîte de l'outil choisi dans le dock */
         $j(".o_toolbarItem").click(async (e) => {
-            // affichage de la boite
+            // Identifie l'outil sélectionné et affiche la boîte correspondante
             switch ($j(e.currentTarget).find("span").attr("id")) {
                 case "o_itemPonte":
-                    await this._boitePonte.afficher();
+                    await this.#boitePonte.afficher();
                     break;
                 case "o_itemChasse":
-                    await this._boiteChasse.afficher();
+                    await this.#boiteChasse.afficher();
                     break;
                 case "o_itemCombat":
-                    await this._boiteCombat.afficher();
+                    await this.#boiteCombat.afficher();
                     break;
                 case "o_itemTraceur":
-                    await this._boiteTraceur.afficher();
+                    await this.#boiteTraceur.afficher();
                     break;
                 case "o_itemMap":
-                    await this._boiteMap.afficher();
+                    await this.#boiteMap.afficher();
                     break;
                 case "o_itemParametre":
-                    await this._boiteParametre.afficher();
+                    await this.#boiteParametre.afficher();
                     break;
                 case "o_itemBug":
-                    await this._boiteSignalement.afficher();
+                    await this.#boiteSignalement.afficher();
                     break;
                 case "o_itemDoc":
-                    await this._boiteDocumentation.afficher();
+                    await this.#boiteDocumentation.afficher();
                     break;
                 default:
                     break;

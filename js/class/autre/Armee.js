@@ -4,108 +4,113 @@
 **********************************************************************/
 
 /**
-* Classe de gestion de l'armée.
-*
-* @class Armee
-* @constructor
-*/
+ * Classe de gestion de l'armée.
+ *
+ * @class Armee
+ */
 Utils.register(class Armee {
 
 	/**
-	* Sauvegarde du nombre de JSN pour le lancement des chasses.
-	*
-	* @private
-	* @property nbrJSN
-	* @type integer
-	*/
+	 * Sauvegarde du nombre de JSN pour le lancement des chasses.
+	 *
+	 * @private
+	 * @type {Integer}
+	 */
 	#nbrJSN = 0;
 
+	/**
+	 * Construit l'armée à partir des données initiales.
+	 * @param {Object} parametres - Données de l'armée (unite, floods, repartition).
+	 */
 	constructor(parametres = {}) {
 		/**
-		* Tableau du nombre des unités.
-		*
-		* @property unite
-		* @type array
-		*/
+		 * Tableau du nombre des unités.
+		 * @type {Array}
+		 */
 		this._unite = new Array(15).fill(0);
 		if (parametres.hasOwnProperty("unite"))
 			for (let i = 0; i < 15; i++)
 				if (parametres.unite.hasOwnProperty(NOM_UNITE[i]))
 					this._unite[i] = parametres.unite[NOM_UNITE[i]];
 		/**
-		* tableau de la repartition des floods.
-		*
-		* @property _floods
-		* @type array
-		*/
+		 * Tableau de la répartition des floods.
+		 * @type {Array}
+		 */
 		this._floods = new Array();
 		/**
-		* Repartition de l'armée en fonction des floods ou des chasses.
-		*
-		* @property _repartition
-		* @type array
-		*/
+		 * Répartition de l'armée en fonction des floods ou des chasses.
+		 * @type {Array}
+		 */
 		this._repartition = new Array();
 	}
 	/**
-	*
-	*/
+	 * Retourne le tableau du nombre des unités.
+	 * @returns {Array} Le tableau du nombre des unités.
+	 */
 	get unite() {
 		return this._unite;
 	}
 	/**
-	*
-	*/
+	 * Définit le tableau du nombre des unités.
+	 * @param {Array} newUnite - Nouveau tableau de quantités par unité.
+	 */
 	set unite(newUnite) {
 		this._unite = newUnite;
 	}
 	/**
-	*
-	*/
+	 * Retourne le nombre de JSN sauvegardé pour le lancement des chasses.
+	 * @returns {Integer} Le nombre de JSN.
+	 */
 	get nbrJSN() {
 		return this.#nbrJSN;
 	}
 	/**
-	*
-	*/
+	 * Définit le nombre de JSN sauvegardé pour le lancement des chasses.
+	 * @param {Integer} nbr - Nouveau nombre de JSN.
+	 */
 	set nbrJSN(nbr) {
 		this.#nbrJSN = nbr;
 	}
 	/**
-	*
-	*/
+	 * Retourne le tableau des floods.
+	 * @returns {Array} Le tableau des floods.
+	 */
 	get floods() {
 		return this._floods;
 	}
 	/**
-	*
-	*/
+	 * Définit le tableau des floods.
+	 * @param {Array} newFloods - Nouveau tableau des floods.
+	 */
 	set floods(newFloods) {
 		this._floods = newFloods;
 	}
 	/**
-	*
-	*/
+	 * Retourne la répartition des unités par chasse ou par flood.
+	 * @returns {Array} La répartition des unités.
+	 */
 	get repartition() {
 		return this._repartition;
 	}
 	/**
-	*
-	*/
+	 * Définit la répartition des unités par chasse ou par flood.
+	 * @param {Array} val - Nouvelle répartition.
+	 */
 	set repartition(val) {
 		this._repartition = val;
 	}
 	/**
-	* Récupére l'armée du joueur via un appel ajax.
-	*
-	* @method getArmee
-	*/
+	 * Récupère l'armée du joueur via un appel ajax.
+	 * @returns {Object} La requête ajax vers Armee.php.
+	 */
 	getArmee() {
 		return $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/Armee.php" });
 	}
 	/**
-	*
-	*/
+	 * Charge l'armée à partir du HTML de la page Armee.php.
+	 * @param {String|Object} html - HTML (ou élément) contenant le simulateur de l'armée.
+	 * @returns {Armee} Cette armée avec les unités chargées.
+	 */
 	chargeData(html) {
 		this._unite.fill(0);
 		let $html = $j(typeof html === 'string' ? $j.parseHTML(html) : html);
@@ -126,22 +131,19 @@ Utils.register(class Armee {
 		return this;
 	}
 	/**
-	* Donne le compte rendu de l'armée.
-	*
-	* @method toString
-	* @return {String} description
-	*/
+	 * Donne le compte rendu de l'armée sous forme de chaîne.
+	 * @returns {String} La chaîne de rendu des unités.
+	 */
 	toString() {
 		let s = "";
 		this._unite.forEach((elt, ind) => { return s += (elt ? numeral(elt).format() + " " + (elt > 1 ? NOM_UNITES[ind] : NOM_UNITE[ind]) + ", " : ""); });
 		return s.slice(0, -2) + ".";
 	}
 	/**
-	* Convertie une armée sous forme de chaine de caractére en l'objet Armee.
-	*
-	* @method parseArmee
-	* @param {String} texte - L'armée sous forme de texte.
-	*/
+	 * Convertit une armée sous forme de chaîne de caractères en l'objet Armee.
+	 * @param {String} texte - L'armée sous forme de texte.
+	 * @returns {Armee} Cette armée avec les unités parsées.
+	 */
 	parseArmee(texte) {
 		let RegExpToutSaufChiffre = new RegExp("[^0-9]", "g"); //Capture tout sauf les chiffres
 		let r0 = new RegExp("(Ouvrières?)", "gi");
@@ -167,7 +169,7 @@ Utils.register(class Armee {
 		let tera = new RegExp("([0-9]+)t\\b|(teras?)", "gi");
 		// L'ordre est important pour éviter les correspondances partielles
 		let ordre = new Array(0, 1, 3, 2, 4, 10, 5, 9, 8, 7, 6, 12, 11, 14, 13);
-		// initialistion du nombre d'unité
+		// initialisation du nombre d'unité
 		this._unite = new Array(15).fill(0);
 		// on match le texte d'entrée
 		texte = texte.replace(interdit, "");
@@ -205,52 +207,42 @@ Utils.register(class Armee {
 		return this;
 	}
 	/**
-	* calcul le nombre d'unité de l'armee.
-	*
-	* @method getSommeUnite
-	* @return {Integer} la somme des unités
-	*/
+	 * Calcule la somme des unités de l'armée.
+	 * @returns {Integer} La somme des quantités d'unités.
+	 */
 	getSommeUnite() {
 		return this._unite.reduce((acc, val) => { return acc + Math.ceil(val); }, 0);
 	}
 	/**
-	* calcul le temps de ponte de l'armée en fonction de la vitesse de ponte.
-	*
-	* @method getTemps
-	* @param {Integer} vitesse de ponte
-	* @return {Integer} nombre de secondes
-	*/
+	 * Calcule le temps de ponte de l'armée en fonction de la vitesse de ponte.
+	 * @param {Integer} tdp - Vitesse de ponte (nombre de tours de pont).
+	 * @returns {Integer} Nombre de secondes.
+	 */
 	getTemps(tdp) {
 		return this._unite.reduce((acc, val, i) => { return acc + (val * TEMPS_UNITE[i] * Math.pow(0.9, tdp)) }, 0);
 	}
 	/**
-	* calcul le nombre de point de vie de base.
-	*
-	* @method getBaseVie
-	* @return {Integer} Points de vie hors bonus.
-	*/
+	 * Calcule le nombre de points de vie de base.
+	 * @returns {Integer} Points de vie hors bonus.
+	 */
 	getBaseVie() {
 		return this._unite.reduce((acc, val, i) => { return acc + (val * VIE_UNITE[i]) }, 0);
 	}
 	/**
-	* calcul le nombre de point de vie bonus.
-	*
-	* @method getBonusVie
-	* @param {Integer} bonus
-	* @return {Integer} Points de vie avec bonus bouclier
-	*/
+	 * Calcule le nombre de points de vie bonus.
+	 * @param {Integer} bonus - Bonus de vie (en pourcentage).
+	 * @returns {Integer} Points de vie avec bonus.
+	 */
 	getBonusVie(bonus) {
 		return Math.round(this.getBaseVie() * bonus / 10);
 	}
 	/**
-	* calcul le nombre de point de vie bonus du lieu.
-	*
-	* @private
-	* @method #getBonusLieuVie
-	* @param {Integer} bonus
-	* @param {Integer} lieu
-	* @return {Integer} Points de vie avec bonus bouclier et dome ou loge.
-	*/
+	 * Calcule le nombre de points de vie bonus du lieu.
+	 * @private
+	 * @param {Integer} bonus - Bonus de vie (en pourcentage).
+	 * @param {Integer} lieu - Lieu (domicile ou loge).
+	 * @returns {Integer} Points de vie avec bonus du lieu.
+	 */
 	#getBonusLieuVie(bonus, lieu) {
 		if (lieu == LIEU.DOME)
 			return Math.round(this.getBaseVie() * ((bonus + 2) / 20));
@@ -260,151 +252,150 @@ Utils.register(class Armee {
 			return 0;
 	}
 	/**
-	* calcul le nombre de point de vie total de l'armée.
-	*
-	* @method getTotalVie
-	* @param {Integer} bonus
-	* @param {Integer} lieu
-	* @param {Integer} bonusLieu
-	* @return {Integer} Somme des points de vie de l'armée.
-	*/
+	 * Calcule le nombre total de points de vie de l'armée.
+	 * @param {Integer} bonus - Bonus de vie (en pourcentage).
+	 * @param {Integer} [lieu=LIEU.TERRAIN] - Lieu appliquant un bonus de vie.
+	 * @param {Integer} [bonusLieu=0] - Bonus du lieu.
+	 * @returns {Integer} Somme des points de vie de l'armée.
+	 */
 	getTotalVie(bonus, lieu = LIEU.TERRAIN, bonusLieu = 0) {
 		return this.getBaseVie() + this.getBonusVie(bonus) + this.#getBonusLieuVie(bonusLieu, lieu);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre de points de vie de base hors XP.
+	 * @returns {Integer} Somme des points de vie des unités sans XP.
+	 */
 	getNonXpBaseVie() {
 		let tabNonXp = [1, 2, 4, 5, 6, 8, 11, 13];
 		return this._unite.reduce((acc, val, i) => { return tabNonXp.includes(i) ? acc + val * VIE_UNITE[i] : acc }, 0);
 	}
 	/**
-	* @private
-	*/
+	 * Calcule le nombre de points de vie bonus hors XP.
+	 * @private
+	 * @param {Integer} bonus - Bonus de vie (en pourcentage).
+	 * @returns {Integer} Points de vie avec bonus hors XP.
+	 */
 	#getNonXPBonusVie(bonus) {
 		return Math.round(this.getNonXpBaseVie() * bonus / 10);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre total de points de vie hors XP.
+	 * @param {Integer} bonus - Bonus de vie (en pourcentage).
+	 * @returns {Integer} Somme des points de vie hors XP.
+	 */
 	getNonXpTotalVie(bonus) {
 		return this.getNonXpBaseVie() + this.#getNonXPBonusVie(bonus);
 	}
 	/**
-	* calcul le nombre de point d'attaque de base.
-	*
-	* @method getBaseAtt
-	* @return {Integer} Points de combat hors bonus.
-	*/
+	 * Calcule le nombre de points d'attaque de base.
+	 * @returns {Integer} Points d'attaque hors bonus.
+	 */
 	getBaseAtt() {
 		return this._unite.reduce((acc, val, i) => { return acc + (val * ATT_UNITE[i]) }, 0);
 	}
 	/**
-	* calcul le nombre de point d'attaque avec bonus.
-	*
-	* @private
-	* @method #getBonusAtt
-	* @param {Integer} bonus
-	* @return {Integer} Points de combat avec bonus.
-	*/
+	 * Calcule le nombre de points d'attaque avec bonus.
+	 * @private
+	 * @param {Integer} bonus - Bonus d'attaque (en pourcentage).
+	 * @returns {Integer} Points d'attaque avec bonus.
+	 */
 	#getBonusAtt(bonus) {
 		return Math.round(this.getBaseAtt() * bonus / 10);
 	}
 	/**
-	* calcul le nombre de point d'attaque total de l'armée.
-	*
-	* @method getTotalAtt
-	* @param {Integer} bonus
-	* @return {Integer} Somme des points de combat de l'armée.
-	*/
+	 * Calcule le nombre total de points d'attaque de l'armée.
+	 * @param {Integer} bonus - Bonus d'attaque (en pourcentage).
+	 * @returns {Integer} Somme des points d'attaque de l'armée.
+	 */
 	getTotalAtt(bonus) {
 		return this.getBaseAtt() + this.#getBonusAtt(bonus);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre de points d'attaque de base hors XP.
+	 * @returns {Integer} Somme des points d'attaque des unités sans XP.
+	 */
 	getNonXpBaseAtt() {
 		let tabNonXp = [1, 2, 4, 5, 6, 8, 11, 13];
 		return this._unite.reduce((acc, val, i) => { return tabNonXp.includes(i) ? acc + val * ATT_UNITE[i] : acc }, 0);
 	}
 	/**
-	* @private
-	*/
+	 * Calcule le nombre de points d'attaque avec bonus hors XP.
+	 * @private
+	 * @param {Integer} bonus - Bonus d'attaque (en pourcentage).
+	 * @returns {Integer} Points d'attaque avec bonus hors XP.
+	 */
 	#getNonXPBonusAtt(bonus) {
 		return Math.round(this.getNonXpBaseAtt() * bonus / 10);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre total de points d'attaque hors XP.
+	 * @param {Integer} bonus - Bonus d'attaque (en pourcentage).
+	 * @returns {Integer} Somme des points d'attaque hors XP.
+	 */
 	getNonXpTotalAtt(bonus) {
 		return this.getNonXpBaseAtt() + this.#getNonXPBonusAtt(bonus);
 	}
 	/**
-	* calcul le nombre de point en défense de base.
-	*
-	* @method getBaseDef
-	* @return {Integer} Points de défense hors bonus.
-	*/
+	 * Calcule le nombre de points de défense de base.
+	 * @returns {Integer} Points de défense hors bonus.
+	 */
 	getBaseDef() {
 		return this._unite.reduce((acc, val, i) => { return acc + (val * DEF_UNITE[i]) }, 0);
 	}
 	/**
-	* calcul le nombre de point en défense avec bonus.
-	*
-	* @private
-	* @method #getBonusDef
-	* @param {Integer} bonus
-	* @return {Integer} Points de défense avec bonus.
-	*/
+	 * Calcule le nombre de points de défense avec bonus.
+	 * @private
+	 * @param {Integer} bonus - Bonus de défense (en pourcentage).
+	 * @returns {Integer} Points de défense avec bonus.
+	 */
 	#getBonusDef(bonus) {
 		return Math.round(this.getBaseDef() * bonus / 10);
 	}
 	/**
-	* calcul le nombre de point en défense total de l'armée.
-	*
-	* @method getTotalDef
-	* @param {Integer} bonus
-	* @return {Integer} Somme des points de défense de l'armée.
-	*/
+	 * Calcule le nombre total de points de défense de l'armée.
+	 * @param {Integer} bonus - Bonus de défense (en pourcentage).
+	 * @returns {Integer} Somme des points de défense de l'armée.
+	 */
 	getTotalDef(bonus) {
 		return this.getBaseDef() + this.#getBonusDef(bonus);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre de points de défense de base hors XP.
+	 * @returns {Integer} Somme des points de défense des unités sans XP.
+	 */
 	getNonXpBaseDef() {
 		let tabNonXp = [1, 2, 4, 5, 6, 8, 11, 13];
 		return this._unite.reduce((acc, val, i) => { return tabNonXp.includes(i) ? acc + val * DEF_UNITE[i] : acc }, 0);
 	}
 	/**
-	* @private
-	*/
+	 * Calcule le nombre de points de défense avec bonus hors XP.
+	 * @private
+	 * @param {Integer} bonus - Bonus de défense (en pourcentage).
+	 * @returns {Integer} Points de défense avec bonus hors XP.
+	 */
 	#getNonXPBonusDef(bonus) {
 		return Math.round(this.getNonXpBaseDef() * bonus / 10);
 	}
 	/**
-	*
-	*/
+	 * Calcule le nombre total de points de défense hors XP.
+	 * @param {Integer} bonus - Bonus de défense (en pourcentage).
+	 * @returns {Integer} Somme des points de défense hors XP.
+	 */
 	getNonXpTotalDef(bonus) {
 		return this.getNonXpBaseDef() + this.#getNonXPBonusDef(bonus);
 	}
 	/**
-	* calcul la consommation en nourriture de l'armée.
-	*
-	* @method getConsommation
-	* @param {Integer} lieu
-	* @return {Integer} Consommation de l'armée.
-	*/
+	 * Calcule la consommation en nourriture de l'armée.
+	 * @param {Integer} lieu - Lieu (domicile, loge ou terrain).
+	 * @returns {Integer} Consommation de l'armée.
+	 */
 	getConsommation(lieu) {
 		return this._unite.reduce((acc, val, i) => { return acc + (val * COUT_UNITE[i] * 0.05 * lieu) }, 0);
 	}
 	/**
-	* Modifier le nombre de JSN de l'armée.
-	*
-	* @method setJSN
-	* @param {Integer} nbr
-	* @return
-	*/
+	 * Modifie le nombre de JSN de l'armée.
+	 * @param {Integer} nbr - Nombre de JSN à soustraire.
+	 */
 	setJSN(nbr) {
 		this._unite[1] = this.#nbrJSN - nbr;
 	}
@@ -414,25 +405,24 @@ Utils.register(class Armee {
 	/* ------------------------------------------------------------------ */
 
 	/**
-	* calcul le nombre de chasse et le terrain par chasse en fonction de la difficulté du terrain de depart et du nombre de chasse restante.
-	*
-	* @private
-	* @method #calculChasse
-	* @param {Integer} tdcDep
-	* @param {Float} diffChasse
-	* @param {Integer} fixNB
-	* @param {Integer} fixHF
-	* @param {Integer} reste
-	* @return {Object} Objet avec le nombre de chasse et le terrain par chasse.
-	*/
+	 * Calcule le nombre de chasse et le terrain par chasse en fonction de la difficulté du terrain de départ et du nombre de chasse restante.
+	 * @private
+	 * @async
+	 * @param {Integer} tdcDep - Terrestre de départ.
+	 * @param {Float} diffChasse - Difficulté cible de la chasse.
+	 * @param {Integer} [fixNB] - Nombre de chasse fixé (si non défini, calculé).
+	 * @param {Integer} [fixHF] - Terrain de chasse fixé (si non défini, calculé).
+	 * @param {Integer} reste - Nombre de chasses maximum.
+	 * @returns {Promise<Object>} Objet avec le nombre de chasse et le terrain par chasse.
+	 */
 	async #calculChasse(tdcDep, diffChasse, fixNB, fixHF, reste) {
 		let iHuntCm2 = fixHF ? fixHF : Math.round(tdcDep * 3 / 10);
 		let iHuntNb = fixNB ? fixNB : 1;
-		// Try to set the number of hunt.
+		// Essayer de fixer le nombre de chasse.
 		if (!fixNB)
 			while (await this.#calculRatio(tdcDep, iHuntNb + 1, iHuntCm2) >= diffChasse && iHuntNb < reste)
 				iHuntNb += 1;
-		// If the hunt is too difficult, try to reduce hunted amount.
+		// Si la chasse est trop difficile, essayer de réduire le nombre de chasse.
 		if (!fixHF) {
 			let bBoucle = (iHuntCm2 > 500000000000);
 			for (let j = 500000000000; j > 4; j = j / 10) {
@@ -455,7 +445,7 @@ Utils.register(class Armee {
 				if (bBoucle)
 					bBoucle = (await this.#calculRatio(tdcDep, iHuntNb, iHuntCm2 - 1) < diffChasse && iHuntCm2 > 1);
 			}
-			// if the hunt is easier than specified, try to increase hunt amount.
+			// Si la chasse est plus facile que spécifié, essayer d'augmenter le nombre de chasse.
 			for (let j = 5000000000000; j > 4; j = j / 10)
 				while (await this.#calculRatio(tdcDep, iHuntNb, iHuntCm2 + j) >= diffChasse)
 					iHuntCm2 += j;
@@ -465,40 +455,35 @@ Utils.register(class Armee {
 		return { "NB": iHuntNb, "HF": iHuntCm2 };
 	}
 	/**
-	* calcul le rapport entre la force de frappe et la difficulté
-	*
-	* @private
-	* @method #calculRatio
-	* @param {Integer} tdcDep
-	* @param {Integer} nbChasse
-	* @param {Integer} terrainChasse
-	* @return {Float} ratio de la chasse
-	*/
+	 * Calcule le ratio de force entre la force de frappe et la difficulté.
+	 * @private
+	 * @async
+	 * @param {Integer} tdcDep - Terrestre de départ.
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Integer} terrainChasse - Terrain de chasse.
+	 * @returns {Promise<Float>} Ratio de la chasse.
+	 */
 	async #calculRatio(tdcDep, nbChasse, terrainChasse) {
 		let recherches = await monProfilJoueur.lire('Niveaux Recherches');
 		return this.getTotalAtt(recherches[2]) / this.#calculDifficulte(tdcDep, nbChasse, terrainChasse);
 	}
 	/**
-	* calcul la référence du ratio donné en paramétre si la chasse est paramétre manuellement.
-	*
-	* @private
-	* @method #calculRefRatio
-	* @param {Float} ratio
-	* @return {Float} indice du ratio
-	*/
+	 * Calcule la référence du ratio donné en paramètre si la chasse est paramétrée manuellement.
+	 * @private
+	 * @param {Float} ratio - Ratio de la chasse.
+	 * @returns {Float} Indice du ratio.
+	 */
 	#calculRefRatio(ratio) {
 		return RATIO_CHASSE.reduce((prev, curr) => { return (Math.abs(curr - ratio) < Math.abs(prev - ratio) ? curr : prev); });
 	}
 	/**
-	* calcul la difficulté de la chasse.
-	*
-	* @private
-	* @method #calculDifficulte
-	* @param {Integer} tdcDep
-	* @param {Integer} nbChasse
-	* @param {Integer} terrainChasse
-	* @return {Float} Difficulté de la chasse.
-	*/
+	 * Calcule la difficulté de la chasse.
+	 * @private
+	 * @param {Integer} tdcDep - Terrestre de départ.
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Integer} terrainChasse - Terrain de chasse.
+	 * @returns {Float} Difficulté de la chasse.
+	 */
 	#calculDifficulte(tdcDep, nbChasse, terrainChasse) {
 		let dDiff = 0, dStart;
 		for (let iIter = 0; iIter < nbChasse; iIter++) {
@@ -508,15 +493,13 @@ Utils.register(class Armee {
 		return dDiff;
 	}
 	/**
-	* calcul la difficulté par chasse.
-	*
-	* @private
-	* @method #calculDifficultes
-	* @param {Integer} tdcDep
-	* @param {Integer} nbChasse
-	* @param {Integer} terrainChasse
-	* @return {Array}
-	*/
+	 * Calcule la difficulté de la chasse par chasse.
+	 * @private
+	 * @param {Integer} tdcDep - Terrestre de départ.
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Integer} terrainChasse - Terrain de chasse.
+	 * @returns {Array} Tableau des difficultés par chasse.
+	 */
 	#calculDifficultes(tdcDep, nbChasse, terrainChasse) {
 		let dTabDiff = new Array(), dStart;
 		for (let iIter = 0; iIter < nbChasse; iIter++) {
@@ -526,33 +509,29 @@ Utils.register(class Armee {
 		return dTabDiff;
 	}
 	/**
-	* calcul les pertes minimales, maximales et moyennes en fonction de la difficulté de la chasse.
-	*
-	* @private
-	* @method #calculPerte
-	* @param {Float} ratioIndex
-	* @param {Float} diff
-	* @return {Object} les pertes MIN, MAX et AVG
-	*/
+	 * Calcule les pertes minimales, maximales et moyennes en fonction de la difficulté de la chasse.
+	 * @private
+	 * @async
+	 * @param {Float} ratioIndex - Indice du ratio.
+	 * @param {Float} diff - Différence de difficulté.
+	 * @returns {Promise<Object>} Les pertes MIN, MAX et AVG.
+	 */
 	async #calculPerte(ratioIndex, diff) {
 		let recherches = await monProfilJoueur.lire('Niveaux Recherches');
 		return { "MIN": (PERTE_MIN_CHASSE[ratioIndex]) * diff / (10 + recherches[1]) * 10, "MAX": (PERTE_MAX_CHASSE[ratioIndex]) * diff / (10 + recherches[1]) * 10, "AVG": (PERTE_MOY_CHASSE[ratioIndex]) * diff / (10 + recherches[1]) * 10 };
 	}
 	/**
-	* Répartie l'armée sur les chasses souhaitées.
-	*
-	* @private
-	* @method #repartirUniteChasse
-	* @param {Integer} nbChasse
-	* @param {Float} diff
-	* @param {Array} tabDiff
-	* @param {Float} refMaxLoss
-	* @param {Float} securityFactor
-	* @return
-	*/
+	 * Répartit l'armée sur les chasses souhaitées.
+	 * @private
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Float} diff - Différence de difficulté.
+	 * @param {Array} tabDiff - Difficultés par chasse.
+	 * @param {Float} refMaxLoss - Perte maximale de référence.
+	 * @param {Float} securityFactor - Facteur de sécurité.
+	 */
 	async #repartirUniteChasse(nbChasse, diff, tabDiff, refMaxLoss, securityFactor) {
 		this.repartition = new Array();
-		// Available units.
+		// Unités disponibles.
 		let iTabAvailableUnits = this._unite.slice();
 
 		for (let iHuntNum = nbChasse - 1; iHuntNum >= 0; iHuntNum--) {
@@ -564,7 +543,7 @@ Utils.register(class Armee {
 			let bXp = false;
 			for (let j = 0; j < ORDRE_XP_CHASSE.length; j++)
 				bXp = bXp || ((iTabAvailableUnits[ORDRE_XP_CHASSE[j]]) > 0);
-			// compute YD number. If Xp : Max * factor, Else dispatch
+			// Calculer le nombre YD. Si Xp : Max * facteur, sinon répartir
 			// between lasting hunts according to difficulty.
 			if (bXp) {
 				let recherches = await monProfilJoueur.lire('Niveaux Recherches');
@@ -575,30 +554,30 @@ Utils.register(class Armee {
 					iDiffLet += tabDiff[iHL];
 				this.repartition[iHuntNum][1] = Math.round(iTabAvailableUnits[1] * tabDiff[iHuntNum] / iDiffLet);
 			}
-			// Deal with last hunt and check the round do not give more unit
+			// Gérer la dernière chasse et vérifier que le tour ne donne pas plus d'unités que disponible
 			// than available.
 			if (!iHuntNum || this.repartition[iHuntNum][1] > iTabAvailableUnits[1] || this.repartition[iHuntNum][1] < 0)
 				this.repartition[iHuntNum][1] = iTabAvailableUnits[1];
-			// Decrease lasting YD by the amount allocated to this hunt.
+			// Diminuer la YD restante du montant alloué à cette chasse.
 			iTabAvailableUnits[1] -= this.repartition[iHuntNum][1];
-			// Decrease also required Att for this hunt
+			// Diminuer aussi les Att requis pour cette chasse
 			iHuntBaseAtt -= (this.repartition[iHuntNum][1] * ATT_UNITE[1]);
-			// Dispatch other units.
+			// Répartir les autres unités.
 			for (let j = 0; j < 13; j++) {
-				// Get unit index in dispatch order.
+				// Obtenir l'index de l'unité dans l'ordre de dispatch.
 				let u = ORDRE_UNITE_CHASSE[j];
 				if (iTabAvailableUnits[u] > 0 && iHuntBaseAtt > 0) {
 					if (iTabAvailableUnits[u] * ATT_UNITE[u] > iHuntBaseAtt)
 						this.repartition[iHuntNum][u] = Math.round(iHuntBaseAtt / ATT_UNITE[u]);
 					else
 						this.repartition[iHuntNum][u] = iTabAvailableUnits[u];
-					// Deal with last hunt and check the round do not give
+					// Gérer la dernière chasse et vérifier que le tour ne donne pas plus
 					// more unit than available.
 					if (!iHuntNum || this.repartition[iHuntNum][u] > iTabAvailableUnits[u] || this.repartition[iHuntNum][u] < 0)
 						this.repartition[iHuntNum][u] = iTabAvailableUnits[u];
-					// Decrease lasting units
+					// Diminuer les unités restantes
 					iTabAvailableUnits[u] -= this.repartition[iHuntNum][u];
-					// Decrease also required Att for this hunt
+					// Diminuer aussi les Att requis pour cette chasse
 					iHuntBaseAtt -= (this.repartition[iHuntNum][u] * ATT_UNITE[u]);
 				}
 			}
@@ -612,18 +591,17 @@ Utils.register(class Armee {
 		}
 	}
 	/**
-	* Retourne la repartition des unités pour la chasse demandée.
-	*
-	* @method simulerChasse
-	* @param {Integer} tdcDep
-	* @param {Integer} nbChasse
-	* @param {Integer} terrainChasse
-	* @param {Float} diffChasse
-	* @param {Integer} fixNB
-	* @param {Integer} fixHF
-	* @param {Integer} reste
-	* @return
-	*/
+	 * Simule la répartition de l'armée sur les chasses demandées.
+	 * @async
+	 * @param {Integer} tdcDep - Terrestre de départ.
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Integer} terrainChasse - Terrain de chasse.
+	 * @param {Float} diffChasse - Difficulté cible de la chasse.
+	 * @param {Integer} [fixNB] - Nombre de chasse fixé (si non défini, calculé).
+	 * @param {Integer} [fixHF] - Terrain de chasse fixé (si non défini, calculé).
+	 * @param {Integer} reste - Nombre de chasses maximum.
+	 * @returns {Promise<Object>} Résultat de la simulation (repartition, nbChasse, terrainChasse, ratio, ratioRef, iTabPerte).
+	 */
 	async simulerChasse(tdcDep, nbChasse, terrainChasse, diffChasse, fixNB, fixHF, reste) {
 		let iTabChasse = await this.#calculChasse(tdcDep, diffChasse, fixNB, fixHF, reste), dDiff = this.#calculDifficulte(tdcDep, iTabChasse["NB"], iTabChasse["HF"]), iTabPerte = await this.#calculPerte(RATIO_CHASSE.indexOf(parseFloat(diffChasse)), dDiff);
 		if ($j("#o_chasseNbrAuto").is(':checked')) {
@@ -639,12 +617,13 @@ Utils.register(class Armee {
 		return { repartition: this.repartition, nbChasse: nbChasse, terrainChasse: terrainChasse, ratio: ratio, ratioRef: this.#calculRefRatio(ratio).toFixed(1), iTabPerte: iTabPerte };
 	}
 	/**
-	* Envoie une chasse.
-	*
-	* @method envoyerChasse
-	* @param {Integer} indice
-	* @param {String} securite
-	*/
+	 * Envoie une chasse sur le forum.
+	 * @param {Integer} terrainChasse - Terrain de la chasse.
+	 * @param {Integer} nbChasse - Nombre de chasses.
+	 * @param {Integer} indice - Index de la chasse à envoyer.
+	 * @param {Integer} intervalle - Intervalle (ms) entre deux envois.
+	 * @param {String} securite - Sécurité de l'envoi (clé=valeur).
+	 */
 	envoyerChasse(terrainChasse, nbChasse, indice, intervalle, securite) {
 		if (indice < nbChasse) {
 			let donnees = {};
@@ -665,7 +644,7 @@ Utils.register(class Armee {
 			donnees["unite12"] = this.repartition[indice][14];
 			donnees["unite13"] = this.repartition[indice][12];
 			donnees["unite14"] = this.repartition[indice][7];
-			// Requete
+			// Requête
 			$j.post("https://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php", donnees, (data) => {
 				if (data.indexOf("La chasse est lancée.") > -1)
 					$j("#o_simulationChasse tr:eq(" + (indice + 1) + ")").html(`<td class='green'>${indice + 1}</td><td colspan='14' class='green'>La chasse est lancée.</td>`);
@@ -673,7 +652,7 @@ Utils.register(class Armee {
 					$j("#o_simulationChasse tr:eq(" + (indice + 1) + ")").html(`<td class='red'>${indice + 1}</td><td colspan='14' class='red'>La chasse n'a pas pu être lancée.</td>`);
 				setTimeout(() => { this.envoyerChasse(terrainChasse, nbChasse, ++indice, intervalle, securite); }, intervalle);
 			});
-		} else // on a fini, on recharge la page
+		} else // On a fini, on recharge la page
 			location.reload();
 	}
 
@@ -682,8 +661,10 @@ Utils.register(class Armee {
 	/* ------------------------------------------------------------------ */
 
 	/**
-	* @private
-	*/
+	 * Place l'antisonde sur la cible lors d'une simulation de flood.
+	 * @private
+	 * @param {Object} donneesFlood - Données de la simulation de flood.
+	 */
 	#placeAntisonde(donneesFlood) {
 		if (donneesFlood.attaques[0]) {
 			let priseMax = Math.floor(donneesFlood.tdcCible * 0.2);
@@ -697,8 +678,10 @@ Utils.register(class Armee {
 		this.floods.push(donneesFlood.attaques[0]);
 	}
 	/**
-	* @private
-	*/
+	 * Place les unités selon la méthode standard (prise par unité).
+	 * @private
+	 * @param {Object} donneesFlood - Données de la simulation de flood.
+	 */
 	#standardFlood(donneesFlood) {
 		let prise = 0, priseMax = 0;
 		for (let i = 1; i < donneesFlood.attaques.length; i++) {
@@ -714,15 +697,10 @@ Utils.register(class Armee {
 		}
 	}
 	/**
-	* Optimisation de la prise de terrain sur une cible en fonction du nombre d'unité et du nombre d'attaque.
-	*
-	* @private
-	* @method #optimiserFlood
-	* @param {Integer} tdcAtt
-	* @param {Integer} tdcCible
-	* @param {Integer} unite
-	* @param {Integer} reste
-	*/
+	 * Place les unités selon la méthode optimisée (20% du disponible par vague).
+	 * @private
+	 * @param {Object} donneesFlood - Données de la simulation de flood.
+	 */
 	#optimiserFlood(donneesFlood) {
 		let prise = 0;
 		// -20% -20% -20%
@@ -757,8 +735,10 @@ Utils.register(class Armee {
 		}
 	}
 	/**
-	* @private
-	*/
+	 * Place les unités selon la méthode dégressive (20% du disponible par vague).
+	 * @private
+	 * @param {Object} donneesFlood - Données de la simulation de flood.
+	 */
 	#degressifFlood(donneesFlood) {
 		let prise = 0, nbFlood = donneesFlood.reste;
 		for (let i = 0; i < nbFlood; i++) {
@@ -773,8 +753,10 @@ Utils.register(class Armee {
 		}
 	}
 	/**
-	* @private
-	*/
+	 * Place les unités selon la méthode uniforme (même quantité par vague).
+	 * @private
+	 * @param {Object} donneesFlood - Données de la simulation de flood.
+	 */
 	#uniformeFlood(donneesFlood) {
 		let prise = 0, priseMax = 0, nbFlood = donneesFlood.reste;
 		for (let i = 0; i < nbFlood; i++) {
@@ -790,14 +772,12 @@ Utils.register(class Armee {
 		}
 	}
 	/**
-	* Répartie l'armée sur les floods souhaitées.
-	*
-	* @private
-	* @method #repartirUniteFlood
-	*/
+	 * Répartit l'armée selon la répartition des floods.
+	 * @private
+	 */
 	#repartirUniteFlood() {
 		this.repartition = new Array();
-		// Available units.
+		// Unités disponibles.
 		let iTabAvailableUnits = this._unite.slice(), floods = this.floods.slice();
 		floods.forEach((f, i, tabFloods) => {
 			this.repartition[i] = new Array(15).fill(0);
@@ -813,13 +793,19 @@ Utils.register(class Armee {
 		});
 	}
 	/**
-	* Simule le placement des unités pour une methode de flood choisie.
-	*
-	* @method calculeFlood
-	*/
+	 * Simule le placement des unités pour une méthode de flood choisie.
+	 * @param {Integer} tdcAtt - Temps actuel de l'armée attaquant.
+	 * @param {Integer} tdcCible - Temps de la cible.
+	 * @param {String} methode - Méthode de flood (0 manuel, 1 opti, 2 uniforme, 3 dégressive).
+	 * @param {Array} attaques - Attaques prévues.
+	 * @param {Integer} tdcUniforme - Quantité uniforme par flood.
+	 * @param {Integer} reste - Nombre de floods.
+	 * @param {Integer} indSupp - Index des unités supplémentaires, -1 si aucune.
+	 * @returns {Array} La répartition des unités pour les floods.
+	 */
 	simulerFlood(tdcAtt, tdcCible, methode, attaques, tdcUniforme, reste, indSupp) {
 		this.floods = new Array();
-		// on a besoin d'un objet pour le passer au différentes fonctions
+		// On a besoin d'un objet pour les différentes fonctions
 		let data = { "attaques": attaques, "tdcUniforme": tdcUniforme, "tdcAtt": tdcAtt, "tdcCible": tdcCible, "unite": this.getSommeUnite(), "reste": reste }
 		// Placement de l'antisonde
 		this.#placeAntisonde(data);
@@ -843,21 +829,20 @@ Utils.register(class Armee {
 		}
 		// Placement de toute les unités si il en reste
 		if (indSupp != -1 && data.unite > 0) this.floods[indSupp] += data.unite;
-		// des qu'on simule on prepare la repartition des unités pour le lancement
+		// Dès qu'on simule, on prépare la répartition des unités pour le lancement
 		this.#repartirUniteFlood();
 		return this.floods;
 	}
 	/**
-	* Envoie un flood.
-	*
-	* @method envoyerFlood
-	* @param {Integer} indice
-	* @param {String} securite
-	*/
+	 * Envoie un flood sur le forum.
+	 * @param {Integer} idCible - Identifiant de la cible.
+	 * @param {Integer} indice - Index du flood à envoyer.
+	 * @param {String} securite - Sécurité de l'envoi (clé=valeur).
+	 */
 	envoyerFlood(idCible, indice, securite) {
-		// si on a encore des attaques à lancer
+		// On a encore des attaques à lancer
 		if (indice < this.floods.length) {
-			// si l'attaque est différente de 0
+			// Si l'attaque est différente de 0
 			if (this.floods[indice]) {
 				let donnees = {};
 				donnees["" + securite.split("=")[0]] = securite.split("=")[1];
@@ -878,15 +863,15 @@ Utils.register(class Armee {
 				donnees["unite12"] = this.repartition[indice][14];
 				donnees["unite13"] = this.repartition[indice][12];
 				donnees["unite14"] = this.repartition[indice][7];
-				// Requete
+				// Requête
 				$j.post("https://" + Utils.serveur + ".fourmizzz.fr/ennemie.php?Attaquer=" + idCible, donnees, (data) => {
 					let res = $j("<div/>").append(data).find("center:last").text();
 					$j("#o_simulationFlood tr:eq(" + (indice + 2) + ")").addClass(res.indexOf("Vos troupes sont en marche") == -1 ? "red" : "green");
 					setTimeout(() => { this.envoyerFlood(idCible, ++indice, securite); }, 1000);
 				});
-			} else // on passe à l'attaque suivante
+			} else // On passe à l'attaque suivante
 				this.envoyerFlood(idCible, ++indice, securite);
-		} else // on a fini, on recharge la page
+		} else // On a fini, on recharge la page
 			location.reload();
 	}
 
@@ -895,10 +880,12 @@ Utils.register(class Armee {
 	/* ------------------------------------------------------------------ */
 
 	/**
-	* @private
-	*/
+	 * Retire les unités du début de l'armée selon le nombre de pertes.
+	 * @private
+	 * @param {Integer} nbUnite - Nombre total d'unités à retirer.
+	 */
 	#retirerPerte(nbUnite) {
-		// Tant que le total n'est pas 0 on retire les unites
+		// Tant que le total n'est pas 0, on retire les unités.
 		this._unite.every((elt, ind) => {
 			if (ind === 0) return true; // on ne perd pas d'ouvrières en combat
 			if (elt >= nbUnite) {
@@ -914,14 +901,12 @@ Utils.register(class Armee {
 	}
 
 	/**
-	* Parse le HTML de la page Armee.php pour extraire les totaux d'unités (TDC + Dôme + Loge).
-	*
-	* @static
-	* @private
-	* @method #parseHtml
-	* @param {String} html Le contenu HTML de la page /Armee.php.
-	* @return {Object} Un objet où les clés sont les noms des unités (depuis NOM_UNITE) et les valeurs sont les quantités totales.
-	*/
+	 * Parse le HTML de la page Armee.php pour extraire les totaux d'unités (TDC + Dôme + Loge).
+	 * @private
+	 * @static
+	 * @param {String} html - Contenu HTML de la page /Armee.php.
+	 * @returns {Object} Un objet où les clés sont les noms des unités et les valeurs les quantités.
+	 */
 	static #parseHtml(html) {
 		let unitesTotales = {};
 		// Initialiser avec toutes les unités à 0 (y compris Ouvrière)

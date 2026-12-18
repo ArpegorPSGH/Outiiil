@@ -66,8 +66,6 @@ def _normalize_server_constants(data):
                   b"const GITHUB_ZIP_PREFIX = '';", data)
     data = re.sub(rb"const GITHUB_RELEASES_URL\s*=\s*[^;]+;",
                   b"const GITHUB_RELEASES_URL = '';", data)
-    data = re.sub(rb"const GITHUB_LATEST_RELEASE_URL\s*=\s*[^;]+;",
-                  b"const GITHUB_LATEST_RELEASE_URL = '';", data)
     return data
 
 
@@ -141,8 +139,7 @@ def verifier_socle_a_changer(version):
             return True, f"impossible de lire le zip de la dernière release: {e}", latest_version
 
         def normaliser_chemin_icone(rel_path):
-            """Normalize icon path for comparison: images/icons/X ≡ icons/X.
-            Also normalize path separators for Win/Unix consistency."""
+            """Normalise le chemin d'une icône (images/icons/X ≡ icons/X) et les séparateurs."""
             rel_path = rel_path.replace(os.sep, "/")
             if rel_path.startswith("images/icons/"):
                 return "icons/" + rel_path[len("images/icons/"):]
@@ -332,6 +329,7 @@ def _check_release_conditions(version, remote_url=None):
 
 
 def main():
+    """Point d'entrée CLI : exécute le workflow complet de release."""
     print("========================================")
     print("  OUTIIIL - Orchestrateur de Release")
     print("========================================")

@@ -1,91 +1,91 @@
 /*
- * RapportChasse.js
+ * Chasse.js
  * Hraesvelg
  **********************************************************************/
 
 /**
-* Classe de fonction pour l'analyse d'un rapport de chasse, herite des fonctions de la classe Rapport.
+* Classe de fonction pour l'analyse d'un rapport de chasse.
 *
 * @class Chasse
-* @constructor
 */
 Utils.register(class Chasse {
 
 
 	constructor(rc) {
 		/**
-		*
-		*/
+		 * Le texte du rapport de chasse.
+		 * @type {String}
+		 */
 		this._rc = rc;
 		/**
-		*
-		*/
+		 * Armée adverse (toutes les armées du rapport).
+		 * @type {Armee}
+		 */
 		this._armeeAv = new Armee();
 		/**
-		*
-		*/
+		 * Armée adverse après le rapport.
+		 * @type {Armee}
+		 */
 		this._armeePe = new Armee();
 		/**
-		*
-		*/
+		 * Armée adverse après le rapport avec XP.
+		 * @type {Armee}
+		 */
 		this._armeeAp = new Armee();
 	}
 	/**
-	*
-	*/
+	 * Retourne l'armée adverse (avant le rapport).
+	 * @returns {Armee}
+	 */
 	get armeeAv() {
 		return this._armeeAv;
 	}
 	/**
-	*
-	*/
+	 * Retourne l'armée adverse après le rapport.
+	 * @returns {Armee}
+	 */
 	get armeePe() {
 		return this._armeePe;
 	}
 	/**
-	*
-	*/
+	 * Retourne l'armée adverse après le rapport avec XP.
+	 * @returns {Armee}
+	 */
 	get armeeAp() {
 		return this._armeeAp;
 	}
 	/**
-	* Calcule le niveau d'armes en fonction des degats.
-	*
-	* @method getArmes
-	* @private
-	* @param {Integer} fdf de base
-	* @param {Integer} fdf avec bonus
-	* @return {Integer} le niveau d'armes
-	*/
+	 * Calcule le niveau d'armes en fonction des degats.
+	 * @private
+	 * @param {Integer} base - Points de base des armées.
+	 * @param {Integer} bonus - Points de bonus des armées.
+	 * @returns {Integer} Le niveau d'armes.
+	 */
 	#calculArmes(base, bonus) {
 		return Math.round(bonus / base * 10);
 	}
 	/**
-	* Calcule le niveau du bouclier.
-	*
-	* @method getBouclier
-	* @private
-	* @param {Integer} degat
-	* @param {Object} armee1
-	* @param {Object} armee2
-	* @return {Integer} le niveau de bouclier
-	*/
+	 * Calcule le niveau du bouclier.
+	 * @private
+	 * @param {Integer} degat - Dégâts infligés.
+	 * @param {Object} armee1 - Première armée.
+	 * @param {Object} armee2 - Deuxième armée.
+	 * @returns {Integer} Le niveau de bouclier.
+	 */
 	#calculBouclier(degat, armee1, armee2) {
 		let viePerdue = armee1.getBaseVie() - armee2.getBaseVie();
 		return Math.round(((degat - viePerdue) / viePerdue) * 10);
 	}
 	/**
-	* Retourne l'armée en retirant d'aprés le rapport les unités perdues suivant le texte.
-	*
-	* @private
-	* @method #retirePerte
-	* @param {Object} armee
-	* @return {Object} armee perdue
-	*/
+	 * Retourne l'armée en retirant d'après le rapport les unités perdues suivant le texte.
+	 * @private
+	 * @param {Object} armee - L'armée à filtrer.
+	 * @returns {Object} armee perdue
+	 */
 	#retirePerte(armee) {
 		let res = new Armee(), tmp = this._rc.split("et en tue"), total = 0;
 		res.unite = armee.unite.slice(0);
-		// Si le rc à plusieurs tours on additionne d'abords les pertes.
+		// Si le rc à plusieurs tours on additionne d'abord les pertes.
 		for (let i = 1; i < tmp.length; total += parseInt(tmp[i++].split('.')[0].replace(/ /g, '')));
 		// Tant que le total n'est pas 0 on retire les unités
 		for (let i = 1; i < 15; i++) {
@@ -100,17 +100,15 @@ Utils.register(class Chasse {
 		return res;
 	}
 	/**
-	* Retourne l'armée en ajoutant l'xp.
-	*
-	* @private
-	* @method #ajouteXP
-	* @param {Object} armee
-	* @return {Object} armee avec XP
-	*/
+	 * Retourne l'armée en ajoutant l'xp.
+	 * @private
+	 * @param {Object} armee - L'armée à enrichir.
+	 * @returns {Object} armee avec XP
+	 */
 	#ajouteXP(armee) {
 		let res = new Armee(), tmp = this._rc.split("- "), tableXP = [-1, 2, 3, -1, 5, 10, 7, -1, 9, -1, -1, 12, -1, 14, -1];
 		res.unite = armee.unite.slice(0);
-		// Pour chaques types d'unitées qui ont XP.
+		// Pour chaque type d'unités qui a du XP.
 		for (let i = 1, l = tmp.length; i < l; i++) {
 			let uniteXP = NOM_UNITE.indexOf(tmp[i].replace(/[0-9]/g, '').split("sont")[0].replace(/s /g, ' ').trim()), qteXP = parseInt(tmp[i].replace(/ /g, ''));
 			if (uniteXP > 0) {
@@ -121,10 +119,9 @@ Utils.register(class Chasse {
 		return res;
 	}
 	/**
-	* Récupére l'armée, les pertes et l'xp d'un rapport de chasse.
-	*
-	* @method analyse
-	*/
+	 * Récupère l'armée, les pertes et l'xp d'un rapport de chasse.
+	 * @returns {boolean} Vrai si le rapport a bien été analysé.
+	 */
 	analyse() {
 		let motCle = new Array("Troupes en attaque : ", "et en tue");
 		if (motCle.some((substring) => { return this._rc.includes(substring); })) {
@@ -136,11 +133,10 @@ Utils.register(class Chasse {
 		return false;
 	}
 	/**
-	* Ajoute les données des chasses pour faire un bilan.
-	*
-	* @method ajoute
-	* @param {Object} chasse
-	*/
+	 * Ajoute les données des chasses pour faire un bilan.
+	 * @param {Object} chasse - La chasse à ajouter.
+	 * @returns {Chasse} L'instance.
+	 */
 	ajoute(chasse) {
 		for (let i = 0; i < 15; i++) {
 			this._armeeAv.unite[i] += chasse.armeeAv.unite[i];
@@ -150,8 +146,9 @@ Utils.register(class Chasse {
 		return this;
 	}
 	/**
-	*
-	*/
+	 * Génère le HTML de la messagerie pour le bilan des chasses.
+	 * @returns {Promise<String>} Le HTML de la messagerie.
+	 */
 	async toHTMLMessagerie() {
 		let recherches = await monProfilJoueur.lire('Niveaux Recherches');
 		let tdp = await monProfilJoueur.getTDP(),
@@ -174,8 +171,10 @@ Utils.register(class Chasse {
 			</table>`;
 	}
 	/**
-	*
-	*/
+	 * Génère le HTML de la boîte pour le bilan des chasses.
+	 * @param {boolean} bVisible - Indique si le contenu est visible.
+	 * @returns {Promise<String>} Le HTML de la boîte.
+	 */
 	async toHTMLBoite(bVisible) {
 		const recherches = await monProfilJoueur.lire('Niveaux Recherches');
 		const diffNbr = this._armeeAp.getSommeUnite() - this._armeeAv.getSommeUnite();

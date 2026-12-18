@@ -12,37 +12,131 @@
 (function () {
     'use strict';
 
+    // --- Constantes et état interne ---
+
+    /**
+     * Identifiant cible utilisé pour filtrer les messages `window.postMessage` destinés à Outiiil.
+     *
+     * @type {string}
+     * @const
+     */
     const OUTIIIL_TARGET = 'outiiil';
+
+    /**
+     * Type de message émis par `browserAPI` pour demander un appel d'API Chrome via le background.
+     *
+     * @type {string}
+     * @const
+     */
     const REQUEST_TYPE = 'OUTIIIL_RPC_REQUEST';
+
+    /**
+     * Type de message retourné au monde `MAIN` avec le résultat d'un appel RPC.
+     *
+     * @type {string}
+     * @const
+     */
     const RESPONSE_TYPE = 'OUTIIIL_RPC_RESPONSE';
+
+    /**
+     * Type de message relayant un événement `chrome.*` vers le monde `MAIN`.
+     *
+     * @type {string}
+     * @const
+     */
     const EVENT_TYPE = 'OUTIIIL_RPC_EVENT';
+
+    /**
+     * Type de message signalant au monde `MAIN` que le bridge est prêt.
+     *
+     * @type {string}
+     * @const
+     */
     const BRIDGE_READY_TYPE = 'OUTIIIL_BRIDGE_READY';
+
+    /**
+     * Type de message reçu du runtime pour configurer l'apparence et les textes du toast de mise à jour.
+     *
+     * @type {string}
+     * @const
+     */
     const TOAST_CONFIG_TYPE = 'OUTIIIL_TOAST_CONFIG';
+
+    /**
+     * Action des notifications de statut de mise à jour envoyées par le background.
+     *
+     * @type {string}
+     * @const
+     */
     const UPDATE_STATUS_ACTION = 'OUTIIIL_UPDATE_STATUS';
+
+    /**
+     * Type de message avertissant le monde `MAIN` qu'une nouvelle version du runtime est prête en cache.
+     *
+     * @type {string}
+     * @const
+     */
     const UPDATE_AVAILABLE_TYPE = 'OUTIIIL_UPDATE_AVAILABLE';
+
+    /**
+     * Type de message envoyé par le monde `MAIN` pour afficher le toast de mise à jour en attente.
+     *
+     * @type {string}
+     * @const
+     */
     const SHOW_PENDING_TYPE = 'OUTIIIL_SHOW_PENDING';
+
+    /**
+     * Type de message envoyé par le monde `MAIN` à un point sûr (hors transaction) pour déclencher le rechargement.
+     *
+     * @type {string}
+     * @const
+     */
     const RELOAD_NOW_TYPE = 'OUTIIIL_RELOAD_NOW';
+
+    /**
+     * Type de message envoyé par le monde `MAIN` lorsque le runtime a fini de s'initialiser.
+     *
+     * @type {string}
+     * @const
+     */
     const RUNTIME_READY_TYPE = 'OUTIIIL_RUNTIME_READY';
+
+    /**
+     * Origine cible utilisée pour `window.postMessage` (le filtrage repose sur `target === OUTIIIL_TARGET`).
+     *
+     * @type {string}
+     * @const
+     */
     const ORIGIN = '*';
 
-    // Toast configuration pushed by the MAIN-world runtime on startup.
-    // null = use built-in fallbacks inside getToastConfig().
+    /**
+     * Configuration du toast poussée par le runtime au démarrage (`null` = replis intégrés de `getToastConfig()`).
+     *
+     * @type {?Object}
+     */
     let toastConfig = null;
 
-    // Set the extension base URL (used by Utils.getExtensionURL fallback)
+    // --- Initialisation et notifications en attente ---
+
+    /**
+     * URL racine de l'extension injectée sur `<html>` comme repli pour `Utils.getExtensionURL()`.
+     *
+     * @type {string}
+     * @const
+     */
     const extensionBaseUrl = chrome.runtime.getURL('');
     document.documentElement.setAttribute('data-outiiil-base-url', extensionBaseUrl);
 
-    // Initialize dev mode to unknown, will be set by background response
+    // Initialiser l'attribut DEV_MODE à false avant de recevoir la réponse réelle du background
     document.documentElement.setAttribute('data-outiiil-dev-mode', 'false');
 
-    // Signal bridge readiness to the MAIN world runtime
+    // Signaler immédiatement au monde MAIN que le bridge est prêt à relayer les messages
     window.postMessage({
         type: BRIDGE_READY_TYPE,
         target: OUTIIIL_TARGET
     }, ORIGIN);
 
-    // --- Check for pending notifications stored by the background ---
     // When the extension was just re-enabled, tabs might not have had the bridge
     // injected when notifyTabs was called. The background stores 'blocked' toasts
     // so we can replay them here.
@@ -64,7 +158,7 @@
         }
     })();
 
-    // Query background for DEV_MODE state
+    // Interroger le background sur DEV_MODE et propager l'information au DOM et au monde MAIN
     chrome.runtime.sendMessage({ type: 'GET_DEV_MODE' }, function (response) {
         if (chrome.runtime.lastError) {
             console.warn('[Outiiil Bridge] GET_DEV_MODE failed:', chrome.runtime.lastError.message);
@@ -78,7 +172,6 @@
         }
         if (response && response.devMode !== undefined) {
             document.documentElement.setAttribute('data-outiiil-dev-mode', response.devMode ? 'true' : 'false');
-            // Signal dev mode info to the MAIN world runtime
             window.postMessage({
                 type: 'OUTIIIL_DEV_MODE',
                 target: OUTIIIL_TARGET,
@@ -94,13 +187,13 @@
         if (!data || typeof data !== 'object') return;
         if (data.target !== OUTIIIL_TARGET) return;
 
-        // Runtime pushes its toast configuration to the bridge
+        // Enregistrer la configuration visuelle/textuelle du toast envoyée par le runtime
         if (data.type === TOAST_CONFIG_TYPE) {
             toastConfig = (data.config && typeof data.config === 'object') ? data.config : null;
             return;
         }
 
-        // Runtime asks the bridge to show the "update pending" toast.
+        // Afficher le toast d'attente de mise à jour demandé par le runtime
         if (data.type === SHOW_PENDING_TYPE) {
             showToast('success', data.version, null);
             return;
@@ -114,12 +207,13 @@
             return;
         }
 
-        // Runtime initialization is complete — dismiss any success toast.
+        // Fermer le toast de mise à jour une fois le runtime complètement initialisé
         if (data.type === RUNTIME_READY_TYPE) {
             removeToast();
             return;
         }
 
+        // Relayer la découverte des fichiers de documentation vers le background
         if (data.type === 'GET_DOC_LIST') {
             chrome.runtime.sendMessage({
                 type: 'GET_DOC_LIST',
@@ -146,6 +240,7 @@
             return;
         }
 
+        // Relayer la lecture d'un fichier de documentation Markdown
         if (data.type === 'GET_DOC') {
             chrome.runtime.sendMessage({
                 type: 'GET_DOC',
@@ -171,6 +266,7 @@
             return;
         }
 
+        // Relayer la vérification d'accessibilité d'une URL externe (évite les restrictions CORS de la page)
         if (data.type === 'CHECK_URL') {
             chrome.runtime.sendMessage({
                 type: 'CHECK_URL',
@@ -198,6 +294,7 @@
             return;
         }
 
+        // Relayer la récupération des exports publics Fourmizzz (cache L1/L2 du service worker)
         if (data.type === 'GET_EXPORT') {
             chrome.runtime.sendMessage({
                 type: 'GET_EXPORT',
@@ -236,6 +333,7 @@
             return;
         }
 
+        // Relayer la récupération d'une version datée précise d'export public
         if (data.type === 'GET_EXPORT_VERSION') {
             chrome.runtime.sendMessage({
                 type: 'GET_EXPORT_VERSION',
@@ -264,6 +362,7 @@
             return;
         }
 
+        // Relayer la récupération de la liste des versions d'exports disponibles sur le serveur
         if (data.type === 'GET_EXPORT_VERSIONS') {
             chrome.runtime.sendMessage({
                 type: 'GET_EXPORT_VERSIONS',
@@ -292,7 +391,7 @@
 
         if (data.type !== REQUEST_TYPE) return;
 
-        // Forward the RPC call to the background service worker
+        // Transmettre l'appel RPC générique (`browserAPI`) au service worker et renvoyer sa réponse
         chrome.runtime.sendMessage({
             type: 'CHROME_API_CALL',
             requestId: data.id,
@@ -358,6 +457,12 @@
     // This keeps the toast visible even before the runtime is ready, while still
     // deferring the actual reload so it never interrupts a transaction.
 
+    /**
+     * Retourne la configuration effective du toast en fusionnant la config poussée par le runtime
+     * avec les valeurs minimales par défaut requises avant son chargement.
+     *
+     * @returns {Object} Configuration du toast prête à l'emploi.
+     */
     function getToastConfig() {
         var base = (toastConfig && typeof toastConfig === 'object') ? toastConfig : {};
         // Default: action buttons (retry, download, releases) are always available
@@ -369,12 +474,24 @@
         return base;
     }
 
+    /**
+     * Applique un dictionnaire de propriétés CSS inline sur un élément DOM.
+     *
+     * @param {HTMLElement} el - Élément DOM cible.
+     * @param {Object<string, string>} props - Paires propriété/valeur CSS à appliquer.
+     * @returns {void}
+     */
     function applyStyle(el, props) {
         for (var key in props) {
             el.style[key] = props[key];
         }
     }
 
+    /**
+     * Masque en fondu puis supprime du DOM l'éventuel toast de mise à jour affiché.
+     *
+     * @returns {void}
+     */
     function removeToast() {
         var existing = document.getElementById('outiiil-update-toast');
         if (existing && existing.parentNode) {
@@ -385,12 +502,21 @@
         }
     }
 
+    /**
+     * Affiche ou met à jour le toast de statut de mise à jour dans la page Fourmizzz.
+     *
+     * @param {string} status - État à afficher (`'in_progress'`, `'success'`, `'reloading'`, `'error'` ou `'blocked'`).
+     * @param {?string} version - Numéro de version concerné par la notification.
+     * @param {?string} error - Message d'erreur éventuel lorsque `status === 'error'`.
+     * @param {boolean} [rollbackDetected=false] - Indique si la notification résulte d'un rollback serveur.
+     * @returns {void}
+     */
     function showToast(status, version, error, rollbackDetected) {
         if (!status) return;
         var cfg = getToastConfig();
         var pos = cfg.position || 'top-right';
 
-        // Remove any previous update toast
+        // Remplacer tout toast précédent afin de n'afficher qu'une seule bannière à la fois
         var existing = document.getElementById('outiiil-update-toast');
         if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
 
@@ -418,6 +544,7 @@
             outline: 'none'
         };
 
+        // Calculer le positionnement CSS selon le coin configuré
         var p;
         switch (pos) {
             case 'top-left': p = { top: '16px', left: '16px' }; break;
@@ -432,6 +559,7 @@
         document.documentElement.appendChild(toast);
         requestAnimationFrame(function () { toast.style.opacity = '1'; });
 
+        // Construit le contenu interne (icône, message, boutons d'action) selon la nature du statut
         function setKind(kind) {
             while (toast.firstChild) toast.removeChild(toast.firstChild);
 
@@ -493,6 +621,7 @@
                 var btn = document.createElement('button');
                 btn.textContent = 'Réessayer';
                 btn.style.cssText = 'flex:0 0 auto;padding:6px 10px;border:none;border-radius:6px;background:#dc2626;color:#fff;cursor:pointer;font-size:12px;font-family:inherit;';
+                /** @sequence Relancer la vérification de mise à jour après erreur */
                 btn.addEventListener('click', function () {
                     toast.style.opacity = '0';
                     chrome.runtime.sendMessage({ type: 'CHECK_UPDATE' }, function () { });
@@ -504,6 +633,7 @@
                 var btnDownload = document.createElement('button');
                 btnDownload.textContent = cfg.blockedButton || 'Télécharger';
                 btnDownload.style.cssText = 'flex:0 0 auto;padding:6px 10px;border:none;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;font-size:12px;font-family:inherit;';
+                /** @sequence Télécharger l'archive du nouveau socle */
                 btnDownload.addEventListener('click', function () {
                     toast.style.opacity = '0';
                     chrome.runtime.sendMessage({ type: 'DOWNLOAD_SOCLE', version: version });
@@ -513,6 +643,7 @@
                 var btnReleases = document.createElement('button');
                 btnReleases.textContent = 'Voir les releases';
                 btnReleases.style.cssText = 'flex:0 0 auto;padding:6px 10px;border:none;border-radius:6px;background:rgba(0,0,0,0.1);color:#111;cursor:pointer;font-size:12px;font-family:inherit;';
+                /** @sequence Ouvrir la page des releases GitHub */
                 btnReleases.addEventListener('click', function () {
                     toast.style.opacity = '0';
                     chrome.runtime.sendMessage({ type: 'OPEN_RELEASES_PAGE' });
@@ -522,6 +653,7 @@
                 var btnInstructions = document.createElement('button');
                 btnInstructions.textContent = 'Instructions';
                 btnInstructions.style.cssText = btnReleases.style.cssText;
+                /** @sequence Ouvrir les instructions d'installation */
                 btnInstructions.addEventListener('click', function () {
                     toast.style.opacity = '0';
                     chrome.runtime.sendMessage({ type: 'OPEN_DOC_PAGE' });
@@ -533,7 +665,7 @@
                 toast.appendChild(btnContainer);
             }
 
-            // Close button (×) for all toast kinds except 'success'
+            // Bouton de fermeture (×) pour tous les statuts sauf 'success' (qui attend le rechargement)
             if (kind !== 'success') {
                 var closeBtn = document.createElement('button');
                 closeBtn.textContent = '×';
@@ -555,6 +687,7 @@
                     cursor: 'pointer',
                     fontFamily: 'inherit'
                 });
+                /** @sequence Fermer le toast de mise à jour */
                 closeBtn.addEventListener('click', function () {
                     toast.style.opacity = '0';
                     setTimeout(function () {
@@ -568,9 +701,13 @@
         setKind(status);
     }
 
-    // Actually reload the page. Called only when the MAIN-world runtime has
-    // confirmed a safe point (no in-progress transaction). Shows the "reloading"
-    // state briefly, then reloads.
+    /**
+     * Affiche brièvement l'état de rechargement puis recharge la page courante.
+     * Appelée uniquement lorsque le runtime en monde `MAIN` a confirmé l'absence de transaction active.
+     *
+     * @param {?string} version - Numéro de la nouvelle version sur le point d'être chargée.
+     * @returns {void}
+     */
     function performReload(version) {
         showToast('reloading', version, null);
         setTimeout(function () { window.location.reload(); }, 600);
@@ -583,7 +720,7 @@
     chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
         if (!message) return false;
 
-        // Update status pushed by the background service worker
+        // Afficher les notifications de statut de mise à jour poussées par le service worker
         if (message.action === UPDATE_STATUS_ACTION) {
             if (message.status === 'in_progress') {
                 showToast('in_progress', message.version, null, message.rollbackDetected);
@@ -609,6 +746,7 @@
         if (!message.target) return false;
         if (message.target !== OUTIIIL_TARGET) return false;
 
+        // Relayer les événements `chrome.*` reçus du background vers `window.browserAPI`
         if (message.type === EVENT_TYPE) {
             window.postMessage({
                 type: EVENT_TYPE,

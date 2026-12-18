@@ -1,19 +1,33 @@
+/**
+ * GestionnaireVersions.js
+ * Gère le registre des versions d'objets et de paramètres stocké dans la section
+ * cachée `Versions Outiiil` afin d'assurer la rétro-compatibilité entre versions d'Outiiil.
+ */
+
+/**
+ * Gestionnaire global de compatibilité des versions d'objets forum et de paramètres.
+ * Lit, met en cache et met à jour les sujets de référence dans la section `Versions Outiiil`.
+ *
+ * @class GestionnaireVersions
+ */
 Utils.register(class GestionnaireVersions {
+    // --- Propriétés d'instance ---
+
     /**
      * Cache des versions d'objets lues sur le forum.
-     * Format : { idSujet, type, nomClasse, versionLogique, classesParametres, Lieux, idVersionLogique, idClassesParametres, idLieux }
-     * @private
+     * Format : `{ idSujet, type, nomClasse, versionLogique, classesParametres, formatsLieux, idMessageVersionLogique, idMessageClassesParametres, idMessageFormatsLieux }`.
      * @type {Array<Object>}
+     * @private
      */
-    versionsObjetsForum = [];
+    #versionsObjetsForum = [];
 
     /**
      * Cache des versions de paramètres lues sur le forum.
-     * Format : { idSujet, type, nomClasse, versionLogique, formatHistory, idMessageVersionLogique, idMessageFormatHistory }
-     * @private
+     * Format : `{ idSujet, type, nomClasse, versionLogique, formatHistory, idMessageVersionLogique, idMessageFormatHistory }`.
      * @type {Array<Object>}
+     * @private
      */
-    versionsParamsForum = [];
+    #versionsParamsForum = [];
 
     /**
      * Indique si le verrou est actuellement acquis.
@@ -29,9 +43,12 @@ Utils.register(class GestionnaireVersions {
      */
     #lockQueue = [];
 
+    // --- Verrouillage asynchrone ---
+
     /**
      * Acquiert un verrou unique sur l'instance du gestionnaire.
      * Bloque toutes les autres tentatives d'acquisition jusqu'à ce qu'il soit libéré.
+     * @async
      * @returns {Promise<void>}
      * @private
      */
@@ -62,6 +79,11 @@ Utils.register(class GestionnaireVersions {
         }
     }
 
+    // --- Initialisation ---
+
+    /**
+     * Enregistre la section cachée `Versions Outiiil` dans l'ensemble global `sectionsRequises`.
+     */
     constructor() {
         sectionsRequises.add({
             nom: 'Versions Outiiil',
@@ -70,9 +92,13 @@ Utils.register(class GestionnaireVersions {
         });
     }
 
+    // --- Vérification et rafraîchissement du registre ---
+
     /**
-     * Vérifie la présence et l'accessibilité de la section 'Versions Outiiil' sur le forum.
-     * @returns {Promise<Boolean>} Vrai si la section 'Versions Outiiil' est présente et accessible, sinon faux.
+     * Vérifie la présence et l'accessibilité de la section `Versions Outiiil` sur le forum.
+     * @async
+     * @returns {Promise<Boolean>} Vrai si la section `Versions Outiiil` est présente et accessible, sinon faux.
+     * @throws {Error} Relance l'erreur en cas d'échec lors de la lecture de la section sur le forum.
      */
     async verifierPresenceSectionVersions() {
         await this.#acquireLock();
@@ -81,6 +107,7 @@ Utils.register(class GestionnaireVersions {
             const idSection = monProfilUtilisateur.parametre[nomSection]?.valeur;
 
             if (idSection) {
+                // Réutiliser le résultat en cache si la section a déjà été vérifiée durant la session
                 if (sectionsEnCache && sectionsEnCache.has(idSection)) {
                     return sectionsEnCache.get(idSection);
                 }
@@ -104,33 +131,33 @@ Utils.register(class GestionnaireVersions {
                 return estValide;
             }
             console.warn(`[GestionnaireVersions.verifierPresenceSectionVersions] La section '${nomSection}' n'est pas configurée.`);
-            return false; // Ajout d'un retour false si idSection n'est pas trouvé
+            return false;
         } finally {
             this.#releaseLock();
         }
     }
 
     /**
-     * Vide et reconstruit l'état du gestionnaire en lisant les titres des sujets de la section `Versions Outiiil`.
+     * Vide et reconstruit l'état du gestionnaire en lisant les sujets de la section `Versions Outiiil`.
+     * @async
+     * @returns {Promise<Boolean>} True si le rafraîchissement a réussi, false sinon.
      */
     async rafraichir() {
         await this.#acquireLock();
         try {
-            // 1. Réinitialisation
-            this.versionsObjetsForum = [];
-            this.versionsParamsForum = [];
+            // 1. Réinitialisation des caches mémoire
+            this.#versionsObjetsForum = [];
+            this.#versionsParamsForum = [];
 
             try {
-                // 2. Chargement des Sujets
+                // 2. Chargement des sujets de la section `Versions Outiiil`
                 const idSection = monProfilUtilisateur.parametre['Versions Outiiil'].valeur;
-
-                // 2. Chargement des Sujets via recupererSujetsSection
                 const { sujets } = await AccesForum.recupererSujetsSection(idSection);
 
-                // 3. Parsing des Sujets et Messages
+                // 3. Parsing des sujets et de leurs messages de données
                 for (const sujet of sujets) {
                     try {
-                        // Extraction du Type et Nom de Classe du contenu (titre)
+                        // Extraction du type (`objet` ou `parametre`) et du nom de classe depuis le titre
                         const titreMatch = sujet.titre.match(/^(objet|parametre): (.+)$/);
                         if (!titreMatch) {
                             console.warn(`Titre de sujet de version invalide: ${sujet.titre}`);
@@ -139,14 +166,10 @@ Utils.register(class GestionnaireVersions {
                         const type = titreMatch[1];
                         const nomClasse = titreMatch[2];
 
-                        // Lecture des Messages avec IDs
+                        // Lecture des messages avec leurs identifiants pour permettre les mises à jour ciblées
                         const { messages: messagesDuSujet } = await AccesForum.consulterSujetAvecMessagesEtIds(sujet.id);
 
-                        // Le message 0 est le message initial du sujet, les données commencent à l'index 1.
-                        // Nous devons donc ajuster les index pour récupérer les messages de données.
-                        // Si le message 0 est le message initial du sujet, alors messagesDuSujet[0] est le message initial.
-                        // Les messages de données peuvent être dans n'importe quel ordre.
-
+                        // Les messages de données peuvent apparaître dans n'importe quel ordre après le message initial
                         let versionLogique, classesParametres, formatsLieux, formatHistory;
                         let idMessageVersionLogique, idMessageClassesParametres, idMessageFormatsLieux, idMessageFormatHistory;
 
@@ -169,12 +192,13 @@ Utils.register(class GestionnaireVersions {
                             }
                         }
 
+                        // Enregistrement dans le cache correspondant après vérification des champs obligatoires
                         if (type === 'objet') {
                             if (!versionLogique || !classesParametres || !formatsLieux) {
                                 console.warn(`[GestionnaireVersions.rafraichir] Sujet objet ${sujet.titre} (ID: ${sujet.id}) n'a pas toutes les données requises. Données récupérées : ${versionLogique}, ${classesParametres}, ${formatsLieux}`);
                                 continue;
                             }
-                            this.versionsObjetsForum.push({
+                            this.#versionsObjetsForum.push({
                                 idSujet: sujet.id,
                                 type,
                                 nomClasse,
@@ -190,7 +214,7 @@ Utils.register(class GestionnaireVersions {
                                 console.warn(`[GestionnaireVersions.rafraichir] Sujet parametre ${sujet.titre} (ID: ${sujet.id}) n'a pas toutes les données requises.`);
                                 continue;
                             }
-                            this.versionsParamsForum.push({
+                            this.#versionsParamsForum.push({
                                 idSujet: sujet.id,
                                 type,
                                 nomClasse,
@@ -202,7 +226,6 @@ Utils.register(class GestionnaireVersions {
                         }
                     } catch (e) {
                         console.error(`[GestionnaireVersions.rafraichir] Erreur lors du parsing du sujet de version ${sujet.titre} (ID: ${sujet.id}):`, e);
-                        // Ignorer les sujets qui ne sont pas du format attendu
                         throw e;
                     }
                 }
@@ -216,25 +239,26 @@ Utils.register(class GestionnaireVersions {
         }
     }
 
+    // --- Parsing des messages de version ---
+
     /**
      * Parse le contenu d'un message pour extraire la version logique.
+     * @param {String} contenu - Le contenu brut du message.
+     * @returns {String|null} La version logique ou null si le format est invalide.
      * @private
-     * @param {String} contenu - Le contenu du message.
-     * @returns {String|null} La version logique ou null si non trouvée.
      */
     #parseVersionLogique(contenu) {
-        // According to user feedback, the content is directly the version string (e.g., "1.0"), not prefixed.
-        // We need to verify it's a valid version format, allowing for leading/trailing whitespace and newlines.
+        // Le message contient directement la chaîne de version (ex: "1.0"), sans préfixe ; on tolère les espaces autour.
         const trimmedContent = contenu.trim();
         const versionMatch = trimmedContent.match(/^\d+(\.\d+)*$/);
         return versionMatch ? trimmedContent : null;
     }
 
     /**
-     * Parse le contenu d'un message pour extraire les classes de paramètres.
+     * Parse le contenu d'un message pour extraire l'historique des classes de paramètres (tableaux d'IDs de sujets).
+     * @param {String} contenu - Le contenu brut du message.
+     * @returns {Array<Array<Number>>|null} Les classes de paramètres ou null si le format est invalide.
      * @private
-     * @param {String} contenu - Le contenu du message.
-     * @returns {Array<Array<Number>>|null} Les classes de paramètres ou null si non trouvées.
      */
     #parseClassesParametres(contenu) {
         try {
@@ -243,16 +267,16 @@ Utils.register(class GestionnaireVersions {
                 return parsed;
             }
         } catch (e) {
-            // Not a valid JSON or not the expected format
+            // Contenu non JSON ou ne correspondant pas à un tableau de tableaux de nombres
         }
         return null;
     }
 
     /**
-     * Parse le contenu d'un message pour extraire l'historique des formats.
+     * Parse le contenu d'un message pour extraire l'historique des formats d'un paramètre.
+     * @param {String} contenu - Le contenu brut du message.
+     * @returns {Array<Object>|null} L'historique des formats ou null si le format est invalide.
      * @private
-     * @param {String} contenu - Le contenu du message.
-     * @returns {Array<Object>|null} L'historique des formats ou null si non trouvé.
      */
     #parseFormatHistory(contenu) {
         try {
@@ -265,16 +289,16 @@ Utils.register(class GestionnaireVersions {
                 return parsed;
             }
         } catch (e) {
-            // Not a valid JSON or not the expected format
+            // Contenu non JSON ou ne correspondant pas au format attendu ({ nom, format })
         }
         return null;
     }
 
     /**
-     * Parse le contenu d'un message pour extraire les formats de lieux.
+     * Parse le contenu d'un message pour extraire l'historique des formats de lieux d'un objet.
+     * @param {String} contenu - Le contenu brut du message.
+     * @returns {Array<Object>|null} Les formats de lieux ou null si le format est invalide.
      * @private
-     * @param {String} contenu - Le contenu du message.
-     * @returns {Array<Object>|null} Les formats de lieux ou null si non trouvés.
      */
     #parseLieux(contenu) {
         try {
@@ -283,28 +307,32 @@ Utils.register(class GestionnaireVersions {
                 return parsed;
             }
         } catch (e) {
-            // Not a valid JSON or not the expected format
+            // Contenu non JSON ou ne correspondant pas au format attendu ({ section, lieu })
         }
         return null;
     }
 
+    // --- Validation de compatibilité ---
 
     /**
-     * Valide la compatibilité d'un ObjetForum en comparant sa version locale à celle sur le forum.
+     * Valide la compatibilité d'un `ObjetForum` en comparant sa version locale à celle sur le forum.
+     * Crée ou met à jour la fiche de version sur le forum si nécessaire.
+     * @async
      * @param {ObjetForum} objet - L'instance de l'objet à vérifier.
-     * @returns {Promise<Boolean>} - True si l'objet est compatible ou si la synchronisation a réussi.
+     * @returns {Promise<Boolean>} True si l'objet est compatible ou si la synchronisation a réussi, false si l'extension est obsolète ou si la création échoue.
+     * @throws {Error} Si un paramètre forum de `ObjetForumDroits` est introuvable localement ou si la comparaison de versions est incohérente.
      */
     async verifierCompatibiliteObjetForum(objet) {
         await this.#acquireLock();
         try {
-            // Phase 1 : Construction des "Empreintes" de Versions
+            // Phase 1 : Construction des empreintes de versions
 
-            // 1. Construire l'Empreinte Locale
+            // 1. Construire l'empreinte locale et la correspondance ancre de paramètre -> ID de sujet forum
             const nomClasseLocale = objet.constructor.name;
             const versionLogiqueLocale = objet.constructor.VERSION_LOGIQUE;
 
             const mapClasseParametreVersIdSujet = new Map();
-            this.versionsParamsForum.forEach(vpf => {
+            this.#versionsParamsForum.forEach(vpf => {
                 // L'ancre pour un paramètre est basée sur le premier élément de son FORMAT_HISTORY.
                 if (vpf.formatHistory && vpf.formatHistory.length > 0) {
                     const paramAnchor = JSON.stringify(vpf.formatHistory[0]);
@@ -312,6 +340,7 @@ Utils.register(class GestionnaireVersions {
                 }
             });
 
+            // Pour ObjetForumDroits, reconstruire PARAMETRES_OBJET depuis les IDs forum afin d'aligner les droits dynamiques
             let convertirIdsEnClasses;
 
             if (objet instanceof ObjetForumDroits) {
@@ -361,11 +390,11 @@ Utils.register(class GestionnaireVersions {
             );
             const formatsLieuxLocaux = objet.constructor.LOCATION_HISTORY;
 
-            // 2. Trouver l'Empreinte Forum
+            // 2. Retrouver l'empreinte correspondante sur le forum
             const ancreFormatsLieux = JSON.stringify(formatsLieuxLocaux[0]);
             const ancreClassesParametres = JSON.stringify(classesParametresLocales[0]);
 
-            const versionForum = this.versionsObjetsForum.find(vf => {
+            const versionForum = this.#versionsObjetsForum.find(vf => {
                 const lieuxMatch = JSON.stringify(vf.formatsLieux[0]) === ancreFormatsLieux;
                 if (!lieuxMatch) return false;
 
@@ -379,22 +408,22 @@ Utils.register(class GestionnaireVersions {
                 }
             });
 
-            // Phase 2 : Synchronisation et Comparaison
-            // Scénario 4 (Nouvel objet)
+            // Phase 2 : Synchronisation et comparaison
+
+            // Scénario 4 : nouvel objet absent du registre forum
             if (!versionForum) {
                 console.log(`[GestionnaireVersions.verifierCompatibiliteObjetForum] Nouvel objet ${nomClasseLocale} détecté. Création de la version sur le forum.`);
                 const idSection = monProfilUtilisateur.parametre['Versions Outiiil'].valeur;
                 const titreSujet = `objet: ${nomClasseLocale}`;
                 const newId = await AccesForum.creerSujetEtRetournerId(idSection, titreSujet);
                 if (newId) {
-                    // Le message 0 est créé automatiquement avec le sujet. Les messages suivants commencent à l'index 1.
-                    // On envoie les données dans les messages suivants et on récupère leurs IDs.
-                    const idMessageVersionLogique = await AccesForum.envoyerMessageEtRetournerId(newId, versionLogiqueLocale); // Message 1
-                    await Utils.sleep(10)
-                    const idMessageClassesParametres = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(classesParametresLocales)); // Message 2
-                    await Utils.sleep(10)
-                    const idMessageFormatsLieux = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(formatsLieuxLocaux)); // Message 3
-                    this.versionsObjetsForum.push({
+                    // Le message 0 est créé automatiquement avec le sujet ; les données sont stockées dans les messages suivants.
+                    const idMessageVersionLogique = await AccesForum.envoyerMessageEtRetournerId(newId, versionLogiqueLocale);
+                    await Utils.sleep(10);
+                    const idMessageClassesParametres = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(classesParametresLocales));
+                    await Utils.sleep(10);
+                    const idMessageFormatsLieux = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(formatsLieuxLocaux));
+                    this.#versionsObjetsForum.push({
                         idSujet: newId,
                         type: 'objet',
                         nomClasse: nomClasseLocale,
@@ -412,12 +441,12 @@ Utils.register(class GestionnaireVersions {
                 }
             }
 
-            // Scénarios 1, 2, 3
+            // Scénarios 1, 2, 3 : comparaison des versions logiques, lieux et listes de paramètres
             const versionLogiqueForum = versionForum.versionLogique;
             const compVersion = Utils.compareVersions(versionLogiqueLocale, versionLogiqueForum);
             const compFormats = formatsLieuxLocaux.length - versionForum.formatsLieux.length;
 
-            // Logique de comparaison spécifique pour les classes de paramètres
+            // Recherche de la dernière version locale dans l'historique forum pour détecter l'avance ou le retard
             const derniereVersionParamsLocaleStr = JSON.stringify(classesParametresLocales[classesParametresLocales.length - 1]);
             const classesParametresForum = versionForum.classesParametres;
             const indexDansForum = classesParametresForum.findIndex(v => JSON.stringify(v) === derniereVersionParamsLocaleStr);
@@ -426,7 +455,7 @@ Utils.register(class GestionnaireVersions {
             const estForumEnRetard = indexDansForum === -1;
             const estAJour = indexDansForum !== -1 && indexDansForum === classesParametresForum.length - 1;
 
-            // Scénario 1 (Extension obsolète)
+            // Scénario 1 : extension obsolète
             if ((compVersion < 0 || compFormats < 0 || estExtensionEnRetard) && compVersion <= 0 && compFormats <= 0 && !estForumEnRetard) {
                 console.warn(`[GestionnaireVersions.verifierCompatibiliteObjetForum] Extension obsolète. L'objet ${objet.constructor.name} nécessite une mise à jour.`);
                 if (objet instanceof ObjetForumDroits) {
@@ -445,7 +474,7 @@ Utils.register(class GestionnaireVersions {
                 });
                 return false; // Arrêter l'exécution actuelle car la version est incompatible
             }
-            // Scénario 2 (Forum obsolète)
+            // Scénario 2 : forum obsolète
             else if ((compVersion > 0 || compFormats > 0 || estForumEnRetard) && compVersion >= 0 && compFormats >= 0 && !estExtensionEnRetard) {
                 let nouvelHistoriqueComplet = classesParametresLocales;
                 if (objet instanceof ObjetForumDroits) {
@@ -456,10 +485,9 @@ Utils.register(class GestionnaireVersions {
                 }
                 console.log(`[GestionnaireVersions.verifierCompatibiliteObjetForum] Forum obsolète pour ${nomClasseLocale}. Mise à jour de la version sur le forum.`);
                 await AccesForum.modifierSujet(versionForum.idSujet, `objet: ${nomClasseLocale}`);
-                // Les messages sont modifiés en utilisant leurs IDs.
-                await AccesForum.modifierMessage(versionForum.idMessageVersionLogique, versionLogiqueLocale); // Message pour versionLogique
-                await AccesForum.modifierMessage(versionForum.idMessageClassesParametres, JSON.stringify(nouvelHistoriqueComplet)); // Message pour classesParametres
-                await AccesForum.modifierMessage(versionForum.idMessageFormatsLieux, JSON.stringify(formatsLieuxLocaux)); // Message pour formatsLieux
+                await AccesForum.modifierMessage(versionForum.idMessageVersionLogique, versionLogiqueLocale);
+                await AccesForum.modifierMessage(versionForum.idMessageClassesParametres, JSON.stringify(nouvelHistoriqueComplet));
+                await AccesForum.modifierMessage(versionForum.idMessageFormatsLieux, JSON.stringify(formatsLieuxLocaux));
 
                 // Mettre à jour le cache local
                 versionForum.versionLogique = versionLogiqueLocale;
@@ -467,7 +495,7 @@ Utils.register(class GestionnaireVersions {
                 versionForum.formatsLieux = formatsLieuxLocaux;
                 return true;
             }
-            // Scénario 3 (Concordance parfaite)
+            // Scénario 3 : concordance parfaite
             else if (compVersion === 0 && compFormats === 0 && estAJour) {
                 if (objet instanceof ObjetForumDroits) {
                     objet.constructor.PARAMETRES_OBJET = convertirIdsEnClasses(versionForum.classesParametres);
@@ -475,7 +503,7 @@ Utils.register(class GestionnaireVersions {
                 }
                 return true;
             }
-            // Cas anormal
+            // Cas anormal : divergence croisée entre version logique, lieux et paramètres
             else {
                 console.error(`[GestionnaireVersions.verifierCompatibiliteObjetForum] Cas anormal: Cas de comparaison de version inattendu pour l'objet ${objet.constructor.name}.`);
                 throw new Error(`Cas de comparaison de version inattendu pour l'objet ${objet.constructor.name}.`);
@@ -486,37 +514,40 @@ Utils.register(class GestionnaireVersions {
     }
 
     /**
-     * Valide la compatibilité d'un Parametre en comparant son format à celui sur le forum.
+     * Valide la compatibilité d'un `ParametreObjetForum` en comparant son format à celui sur le forum.
+     * Crée ou met à jour la fiche de version sur le forum si nécessaire.
+     * @async
      * @param {ParametreObjetForum} parametre - L'instance du paramètre à vérifier.
-     * @returns {Promise<Boolean>} - True si le paramètre est compatible ou si la synchronisation a réussi.
+     * @returns {Promise<Boolean>} True si le paramètre est compatible ou si la synchronisation a réussi, false si l'extension est obsolète ou si la création échoue.
+     * @throws {Error} Si la comparaison de versions est incohérente.
      */
     async verifierCompatibiliteParametre(parametre) {
         await this.#acquireLock();
         try {
-            // Phase 1 : Identification
+            // Phase 1 : Identification via l'ancre du premier élément de FORMAT_HISTORY
             const nomClasseLocale = parametre.constructor.name;
             const versionLogiqueLocale = parametre.constructor.VERSION_LOGIQUE;
             const formatHistoryLocal = parametre.constructor.FORMAT_HISTORY;
             const ancreFormatHistory = JSON.stringify(formatHistoryLocal[0]);
 
-            const versionForum = this.versionsParamsForum.find(vf => {
+            const versionForum = this.#versionsParamsForum.find(vf => {
                 const vfFormatHistoryAnchor = JSON.stringify(vf.formatHistory[0]);
                 return vfFormatHistoryAnchor === ancreFormatHistory;
             });
 
             // Phase 2 : Synchronisation
 
-            // Scénario 4 (Nouveau paramètre)
+            // Scénario 4 : nouveau paramètre absent du registre forum
             if (!versionForum) {
                 console.log(`[GestionnaireVersions.verifierCompatibiliteParametre] Nouveau paramètre. Création du sujet sur le forum.`);
                 const idSection = monProfilUtilisateur.parametre['Versions Outiiil'].valeur;
                 const titreSujet = `parametre: ${nomClasseLocale}`;
                 const newId = await AccesForum.creerSujetEtRetournerId(idSection, titreSujet);
                 if (newId) {
-                    const idMessageVersionLogique = await AccesForum.envoyerMessageEtRetournerId(newId, versionLogiqueLocale); // Message 1
-                    await Utils.sleep(10)
-                    const idMessageFormatHistory = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(formatHistoryLocal)); // Message 2
-                    this.versionsParamsForum.push({
+                    const idMessageVersionLogique = await AccesForum.envoyerMessageEtRetournerId(newId, versionLogiqueLocale);
+                    await Utils.sleep(10);
+                    const idMessageFormatHistory = await AccesForum.envoyerMessageEtRetournerId(newId, JSON.stringify(formatHistoryLocal));
+                    this.#versionsParamsForum.push({
                         idSujet: newId,
                         type: 'parametre',
                         nomClasse: nomClasseLocale,
@@ -536,7 +567,7 @@ Utils.register(class GestionnaireVersions {
             const compVersion = Utils.compareVersions(versionLogiqueLocale, versionLogiqueForum);
             const compFormatHistory = formatHistoryLocal.length - versionForum.formatHistory.length;
 
-            // Scénario 1 (Extension obsolète)
+            // Scénario 1 : extension obsolète
             if (compVersion < 0 || compFormatHistory < 0) {
                 console.warn(`[GestionnaireVersions.verifierCompatibiliteParametre] Extension obsolète. Le paramètre ${parametre.constructor.name} nécessite une mise à jour.`);
                 $j.toast({
@@ -550,7 +581,7 @@ Utils.register(class GestionnaireVersions {
                 });
                 return false;
             }
-            // Scénario 2 (Forum obsolète)
+            // Scénario 2 : forum obsolète
             else if (compVersion > 0 || compFormatHistory > 0) {
                 console.log(`[GestionnaireVersions.verifierCompatibiliteParametre] Forum obsolète. Mise à jour du sujet et des messages pour le paramètre ${nomClasseLocale}.`);
                 await AccesForum.modifierSujet(versionForum.idSujet, `parametre: ${nomClasseLocale}`);
@@ -560,11 +591,11 @@ Utils.register(class GestionnaireVersions {
                 versionForum.formatHistory = formatHistoryLocal; // Mise à jour du cache
                 return true;
             }
-            // Scénario 3 (Concordance)
+            // Scénario 3 : concordance parfaite
             else if (compVersion === 0 && compFormatHistory === 0) {
                 return true;
             }
-            // Cas anormal
+            // Cas anormal : divergence croisée entre version logique et historique de format
             else {
                 console.error(`[GestionnaireVersions.verifierCompatibiliteParametre] Cas anormal: Cas de comparaison de version inattendu pour le paramètre ${parametre.constructor.name}.`);
                 throw new Error(`Cas de comparaison de version inattendu pour le paramètre ${parametre.constructor.name}.`);

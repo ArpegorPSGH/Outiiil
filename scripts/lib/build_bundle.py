@@ -40,12 +40,14 @@ DEFAULT_UPDATE_URL = "https://arpegorpsgh.github.io/Outiiil/dist/"
 DEFAULT_DOC_URL = "https://arpegorpsgh.github.io/Outiiil/doc/"
 
 def normalize_js(code):
-    """Normalize JavaScript code by removing comments, excess whitespace, and semicolons.
+    """Normalise le code JavaScript en supprimant les commentaires, les espaces
+    superflus et les points-virgules.
 
-    This ensures that cosmetic changes (formatting, comments, semicolons) don't
-    trigger false-positive socle hash mismatches. Token boundaries are preserved
-    by collapsing whitespace sequences to a single space (not removing entirely,
-    since e.g. 'return true' must remain two tokens).
+    Cette normalisation garantit que les changements cosmétiques (formatage,
+    commentaires, points-virgules) n'entraînent pas de fausses correspondances
+    de hash socle. Les limites des tokens sont préservées en collapsant les
+    séquences d'espaces en un seul espace (sans les supprimer entièrement,
+    car par exemple 'return true' doit rester deux tokens).
     """
     # --- Remove multi-line comments /* ... */ ---
     code = re.sub(r'/\*.*?\*/', ' ', code, flags=re.DOTALL)
@@ -99,21 +101,21 @@ def normalize_js(code):
 
 def compute_socle_hash(version):
     """
-    Compute SHA-256 of the socle (manifest.json + js/background.js + js/bridge.js),
-    excluding icons and normalizing:
-      - manifest version → "0.0.0"
-      - manifest icon paths → normalized (any prefix/icons/X → icons/X)
-      - background.js: DEV_MODE → false, SOCLE_HASH → '', all server URLs → '' (normalized)
-      - bridge.js: as-is
-      - All JS code is passed through normalize_js() to strip comments,
-        whitespace, and semicolons so only semantic content affects the hash.
+    Calcule le SHA-256 du socle (manifest.json + js/background.js + js/bridge.js),
+    en excluant les icônes et en normalisant :
+      - version du manifest → "0.0.0"
+      - chemins d'icônes normalisés (tout préfixe/icons/X → icons/X)
+      - background.js : DEV_MODE → false, SOCLE_HASH → '', toutes les URL de serveur → '' (normalisées)
+      - bridge.js : tel quel
+      - tout le code JS passe par normalize_js() pour supprimer commentaires,
+        espaces et points-virgules, afin que seul le contenu sémantique affecte le hash.
 
-    Server-specific constants (BASE_UPDATE_URL, GITHUB_OWNER, GITHUB_REPO,
-    GITHUB_ZIP_PREFIX, GITHUB_RELEASES_URL, GITHUB_LATEST_RELEASE_URL) are
-    normalized to empty strings so that only the server address changes do
-    NOT trigger false-positive socle mismatches. This allows the same zip
-    to be patched with different URLs for test/prod without changing the
-    socle hash.
+    Les constantes spécifiques au serveur (BASE_UPDATE_URL, GITHUB_OWNER, GITHUB_REPO,
+    GITHUB_ZIP_PREFIX, GITHUB_RELEASES_URL) sont
+    normalisées en chaînes vides, de sorte que seul le changement d'adresse du
+    serveur ne doit pas déclencher de fausses détections de changement de socle.
+    Cette même archive zip peut être patchée avec des URLs différentes pour
+    test/prod sans changer le hash du socle.
     """
     hasher = hashlib.sha256()
 
@@ -141,8 +143,6 @@ def compute_socle_hash(version):
                      "const GITHUB_ZIP_PREFIX = '';", bg_code)
     bg_code = re.sub(r"const GITHUB_RELEASES_URL\s*=\s*[^;]+;",
                      "const GITHUB_RELEASES_URL = '';", bg_code)
-    bg_code = re.sub(r"const GITHUB_LATEST_RELEASE_URL\s*=\s*[^;]+;",
-                     "const GITHUB_LATEST_RELEASE_URL = '';", bg_code)
 
     bg_code = normalize_js(bg_code)
     bg_bytes = bg_code.encode("utf-8")

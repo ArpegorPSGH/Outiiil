@@ -1,13 +1,30 @@
-/**
+/*
  * Commerce.js
- * Classe de page pour /commerce.php, utilisant le nouveau framework.
+ * Page d'extension pour /commerce.php (étable, arrondi des convois, commandes et suivi Compte+).
+ **********************************************************************/
+
+/**
+ * Classe de page pour `/commerce.php`.
+ * Affiche la capacité de transport de l'étable, ajoute les boutons d'arrondi,
+ * intègre la gestion des commandes/convois d'alliance et le suivi Compte+.
+ *
+ * @class Commerce
+ * @extends Page
  */
 Utils.register(class Commerce extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {string}
+     */
     static URIs = "/commerce.php";
 
     /**
-     * Liste des fonctionnalités à exécuter sur cette page.
-     * L'ordre dicte l'ordre d'exécution.
+     * Liste ordonnée des fonctionnalités locales et d'alliance exécutées au chargement de la page.
+     *
+     * @static
+     * @type {Array<Function|typeof FonctionnaliteAlliance>}
      */
     static FONCTIONNALITES = [
         this.prototype.ajouterInfosEtable,
@@ -18,23 +35,31 @@ Utils.register(class Commerce extends Page {
     ];
 
     /**
-     * Ajoute les informations sur l'étable.
+     * Ajoute une ligne d'information sur le niveau d'étable et la capacité de transport par ouvrière.
+     *
+     * @async
+     * @returns {Promise<void>}
      */
     async ajouterInfosEtable() {
+        // La construction d'indice 11 correspond à l'étable à pucerons
         let constructions = await monProfilJoueur.lire('Niveaux Constructions');
         $j("form table").append(`<tr class='centre'><td colspan=6>Info : Niveau d'étable <strong>${constructions[11]}</strong>, 1 ouvrière peut transporter : <strong>${(10 + (constructions[11] / 2))}</strong> ressources.</td></tr>`);
     }
 
     /**
-     * Ajoute les boutons pour arrondir les quantités.
+     * Ajoute les boutons pour arrondir les quantités de nourriture et de matériaux et recalcule le nombre d'ouvrières.
+     *
+     * @async
+     * @returns {Promise<void>}
      */
     async ajouterBoutonsArrondi() {
-        // Chargement unique de niveauxConstructions avant l'attachement des handlers
+        // Chargement unique du niveau d'étable avant l'attachement des écouteurs de clic
         const constructions = await monProfilJoueur.lire('Niveaux Constructions');
         const transportCapacity = 10 + (constructions[11] / 2);
 
-        // Bouton arrondir nourriture
+        // Bouton d'arrondi pour la nourriture
         $j("#bouton_nourriture_max").html(`Nourriture donnée <span id="o_arrondirNou" class="gras small">arrondir...</span>`);
+        /** @sequence Arrondir la nourriture donnée et ajuster les ouvrières du convoi */
         $j("#o_arrondirNou").click((e) => {
             e.preventDefault();
             const value = Math.floor($j("#nbNourriture").val());
@@ -47,8 +72,9 @@ Utils.register(class Commerce extends Page {
             return false;
         });
 
-        // Bouton arrondir matériaux
+        // Bouton d'arrondi pour les matériaux
         $j("#bouton_materiaux_max").html(`Matériaux donnés <span id="o_arrondirMat" class="gras small">arrondir...</span>`);
+        /** @sequence Arrondir les matériaux donnés et ajuster les ouvrières du convoi */
         $j("#o_arrondirMat").click((e) => {
             e.preventDefault();
             const value = Math.floor($j("#nbMateriaux").val());
@@ -63,12 +89,14 @@ Utils.register(class Commerce extends Page {
     }
 
     /**
-     * Fonctionnalité Compte+ : affiche les retours et sauvegarde les convois.
+     * Ajoute les fonctionnalités de substitution Compte+ : autocomplétion du destinataire, retours et sauvegarde des convois.
+     *
+     * @returns {void}
      */
     plus() {
         if (Utils.comptePlus) return;
 
-        // Autocomplete sur le champ pseudo
+        // Autocomplétion des pseudos sur le champ destinataire
         $j("#pseudo_convoi").autocomplete({
             source: (request, response) => {
                 Joueur.rechercher(request.term).then((data) => {
@@ -80,10 +108,9 @@ Utils.register(class Commerce extends Page {
             minLength: 3
         });
 
-        // Sauvegarde des convois
+        // Extraction des convois en cours et affichage de leur heure de retour arrondie à la minute RC
         const listeConvoi = [];
         $j("#centre > strong").each((i, elt) => {
-            // Affichage du retour des convois
             if ($j(elt).next().text().indexOf("Retour") == -1) {
                 const tempsRestant = Utils.timeToInt($j(elt).text().split("dans")[1].trim());
                 $j(elt).after(`<span class='small'>- Retour le ${Utils.roundMinute(tempsRestant).format("D MMM YYYY à HH[h]mm")}</span>`);
@@ -101,14 +128,17 @@ Utils.register(class Commerce extends Page {
             }
         });
 
-        // Tri par ordre d'arrivée
+        // Tri chronologique par date d'arrivée avant sauvegarde dans la boîte Compte+
         listeConvoi.sort((a, b) => moment(a.exp).diff(moment(b.exp)));
         this.#saveConvoi(listeConvoi);
     }
 
     /**
-     * Sauvegarde les convois pour la boite compte+.
+     * Enregistre la liste des convois dans la boîte Compte+ et met à jour son affichage.
+     *
      * @private
+     * @param {Array<{cible: string, sens: boolean, nou: string, mat: string, exp: moment.Moment}>} liste - Convois triés par date d'arrivée.
+     * @returns {void}
      */
     #saveConvoi(liste) {
         if (boiteComptePlus) {

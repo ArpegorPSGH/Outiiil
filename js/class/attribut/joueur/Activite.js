@@ -1,11 +1,37 @@
+/*
+ * Activite.js
+ * Attribut du joueur donnant l'activité (actif, vacances, etc.).
+ **********************************************************************/
+
+/**
+ * Attribut du joueur donnant l'activité (actif, vacances, etc.).
+ *
+ * @class Activite
+ * @extends AttributObjet
+ */
 Utils.register(class Activite extends AttributObjet {
+    /**
+     * Historique des libellés d'en-tête de la colonne.
+     *
+     * @type {Array<string>}
+     * @static
+     */
     static NOM_AFFICHAGE = ['Activité'];
+
+    /**
+     * Valeur courante de l'attribut.
+     *
+     * @type {string}
+     */
     valeur = '';
 
     /**
      * Modifie la valeur de l'activité du joueur.
      * Accepte une chaîne d'activité directe ('actif', 'vacances', etc.)
      * ou une URL/tag HTML d'image et la convertit.
+     *
+     * @async
+     * @override
      * @param {string|object} nouvelleValeur - La nouvelle valeur d'activité.
      * @returns {Promise<Boolean>} Vrai si la modification a réussi.
      */

@@ -1,6 +1,20 @@
+/**
+ * Transaction.js
+ * Gestionnaire de transactions forum avec détection de collisions et annulation (rollback).
+ */
+
+/**
+ * Encapsule un ensemble d'opérations sur le forum (créations, modifications, transferts, suppressions)
+ * afin d'offrir une atomicité applicative, la protection contre la navigation pendant l'écriture,
+ * la détection des collisions concurrentes et l'annulation en cas d'erreur.
+ *
+ * @class Transaction
+ */
 Utils.register(class Transaction {
     /**
-     * Nombre de transactions actuellement en cours (toutes les instances confondues).
+     * Nombre de transactions actuellement en cours (toutes instances confondues).
+     *
+     * @type {Number}
      * @private
      * @static
      */
@@ -8,11 +22,12 @@ Utils.register(class Transaction {
 
     /**
      * Propage l'état de transaction à l'extérieur, pour le coordinateur de mise à
-     * jour (runtime_init.js) : publie window.__outiiilTransactionActive et émet
-     * outiiil:transaction:end quand plus aucune transaction n'est active. Le canal
-     * reste volontairement sur window/CustomEvent car runtime_init.js est chargé
+     * jour (`runtime_init.js`) : publie `window.__outiiilTransactionActive` et émet
+     * `outiiil:transaction:end` quand plus aucune transaction n'est active. Le canal
+     * reste volontairement sur `window`/`CustomEvent` car `runtime_init.js` est chargé
      * AVANT cette classe dans le bundle : il doit pouvoir s'abonner avant que
-     * Transaction existe (un static ne serait pas encore accessible à ce moment-là).
+     * `Transaction` existe (un membre statique ne serait pas encore accessible à ce moment-là).
+     *
      * @private
      * @static
      */
@@ -20,63 +35,106 @@ Utils.register(class Transaction {
         const actif = Transaction.#nbEnCours > 0;
         window.__outiiilTransactionActive = actif;
         if (!actif) {
-            // Point sûr : aucune transaction active, un rechargement différé peut partir.
+            // Point sûr : aucune transaction active, un rechargement différé peut partir
             window.dispatchEvent(new CustomEvent('outiiil:transaction:end'));
         }
     }
 
     /**
-     * Listes d'objets créés durant la transaction.
+     * Liste des objets créés durant la transaction.
+     *
      * @type {Array<ObjetForum>}
      */
     creations = [];
+
     /**
-     * Listes d'objets modifiés durant la transaction.
-     * @type {Array<ObjetForum>}
+     * Liste des objets modifiés durant la transaction avec leur état initial sérialisé.
+     *
+     * @type {Array<{ objetForum: ObjetForum, stringInitial: String }>}
      */
     modifications = [];
+
     /**
-     * Listes d'objets transférés durant la transaction.
-     * @type {Array<ObjetForum>}
+     * Liste des objets transférés durant la transaction avec leur section d'origine.
+     *
+     * @type {Array<{ objetForum: ObjetForum, idSectionSource: String|Number }>}
      */
     transferts = [];
+
     /**
-     * Listes d'objets supprimés durant la transaction.
-     * @type {Array<ObjetForum>}
+     * Liste des objets supprimés durant la transaction avec leurs identifiants d'origine.
+     *
+     * @type {Array<{ objet: ObjetForum, idSujet: String|Number, idMessage: String|Number|null }>}
      */
     suppressions = [];
+
     /**
-     * Indique si la transaction est en cours d'annulation.
+     * Indique si la transaction est en cours d'annulation (empêche l'enregistrement de nouvelles opérations).
+     *
      * @type {Boolean}
      */
     rollbacking = false;
 
     /**
-     * Lie la transaction à la fonctionnalité qui l'a lancée.
+     * Référence vers la fonctionnalité d'alliance ayant lancé la transaction.
+     *
      * @type {FonctionnaliteAlliance}
      */
-    fonctionnalite = true;
+    fonctionnalite = null;
 
+    /**
+     * Handler lié pour bloquer la fermeture ou le rafraîchissement d'onglet.
+     *
+     * @type {Function}
+     */
+    bloquerFermetureEtRafraichissement;
+
+    /**
+     * Handler lié pour intercepter les clics de navigation destructeurs.
+     *
+     * @type {Function}
+     */
+    intercepterClicsDestructeurs;
+
+    /**
+     * Handler lié pour intercepter les soumissions de formulaire.
+     *
+     * @type {Function}
+     */
+    intercepterSoumissionsFormulaire;
+
+    /**
+     * Crée une transaction associée à une fonctionnalité d'alliance.
+     *
+     * @param {FonctionnaliteAlliance} fonctionnalite - Fonctionnalité à l'origine de la transaction.
+     */
     constructor(fonctionnalite) {
         this.bloquerFermetureEtRafraichissement = this.#bloquerFermetureEtRafraichissement.bind(this);
         this.intercepterClicsDestructeurs = this.#intercepterClicsDestructeurs.bind(this);
         this.intercepterSoumissionsFormulaire = this.#intercepterSoumissionsFormulaire.bind(this);
-        this.fonctionnalite = fonctionnalite
+        this.fonctionnalite = fonctionnalite;
     }
 
+    // --- Protection de l'interface utilisateur pendant la transaction ---
+
     /**
-     * Vérifie si l'opération en cours provient de l'intérieur de la transaction.
+     * Vérifie si l'événement en cours est déclenché depuis l'intérieur de la transaction
+     * afin de ne pas bloquer ses propres actions.
+     *
      * @private
-     * @returns {Boolean}
+     * @returns {Boolean} `true` si la pile d'appels indique une provenance interne à la transaction.
      */
     #vientDeLaTransaction() {
         const stack = new Error().stack || "";
         return stack.includes("Transaction.run") || (stack.match(/executerTransaction/g) || []).length >= 2;
     }
+
     /**
-    @private
-    // Bloque les clics sur les liens menant à une autre page dans le même onglet
-    */
+     * Bloque les clics sur les liens menant à une autre page dans le même onglet.
+     *
+     * @private
+     * @param {Event} e - Événement de clic intercepté en phase de capture.
+     */
     #intercepterClicsDestructeurs(e) {
         if (this.#vientDeLaTransaction()) return;
         const lien = e.target.closest('a');
@@ -84,7 +142,7 @@ Utils.register(class Transaction {
             const href = lien.getAttribute('href');
             const target = lien.getAttribute('target');
 
-            // On ne bloque que si le lien navigue réellement dans l'onglet courant
+            // Ne bloque que si le lien navigue réellement dans l'onglet courant
             const estLienInterneVide = !href || href.startsWith('#') || href.startsWith('javascript:');
             const ouvreDansNouvelOnglet = target === '_blank';
 
@@ -100,9 +158,11 @@ Utils.register(class Transaction {
     }
 
     /**
-    @private
-    // Bloque la soumission de formulaires standards (qui rechargeraient la page)
-    */
+     * Bloque la soumission de formulaires standards qui provoqueraient un rechargement de page.
+     *
+     * @private
+     * @param {Event} e - Événement de soumission intercepté en phase de capture.
+     */
     #intercepterSoumissionsFormulaire(e) {
         if (this.#vientDeLaTransaction()) return;
         e.preventDefault();
@@ -111,40 +171,48 @@ Utils.register(class Transaction {
             ...TOAST_WARNING,
             text: "Action bloquée : attendez la fin de la transaction pour soumettre des formulaires."
         });
-    };
+    }
 
     /**
-    @private
-    // Bloque le rafraîchissement (F5 / bouton actualiser), la fermeture d'onglet, et la navigation externe
-    */
+     * Bloque le rafraîchissement (F5 / bouton actualiser), la fermeture d'onglet et la navigation externe.
+     *
+     * @private
+     * @param {BeforeUnloadEvent} e - Événement `beforeunload`.
+     * @returns {String|undefined} Le message de confirmation le cas échéant.
+     */
     #bloquerFermetureEtRafraichissement(e) {
         if (this.#vientDeLaTransaction()) return;
         e.preventDefault();
         e.returnValue = "Une transaction est en cours. Vos modifications risquent d'être perdues.";
         return e.returnValue;
-    };
+    }
+
+    // --- Cycle de vie d'exécution ---
 
     /**
-     * Exécute la transaction.
+     * Exécute la transaction en activant les protections UI, en vérifiant les collisions
+     * post-écriture et en déclenchant un rollback en cas d'échec ou d'incohérence.
+     *
+     * @async
      * @param {Function} callback - Fonction asynchrone contenant les opérations à effectuer.
-     * @returns {Promise<any>} Résultat de la transaction.
+     * @returns {Promise<*>} Résultat retourné par `callback`, ou `undefined` en cas de collision gérée.
      */
     async run(callback) {
         Transaction.#nbEnCours++;
         Transaction.#publierEtat();
         try {
-            // Active les bloqueurs pour cette transaction
+            // Active les bloqueurs de navigation et de soumission pour cette transaction
             window.addEventListener('beforeunload', this.bloquerFermetureEtRafraichissement);
+            /** @sequence Intercepter les clics destructeurs pendant une transaction */
             document.addEventListener('click', this.intercepterClicsDestructeurs, true);
+            /** @sequence Intercepter les soumissions de formulaire pendant une transaction */
             document.addEventListener('submit', this.intercepterSoumissionsFormulaire, true);
 
             const resultat = await callback();
 
+            // Après exécution, laisse un délai de propagation puis contrôle l'absence de collision tierce
             if (this.#contientDesOperationsActives()) {
                 await Utils.sleep(TRANSACTION_COLLISION_WAIT_MS);
-                // if (!transaction3) {
-                //     transaction = transaction2;
-                // }
                 const etatCollision = await this.verifierEtatForum();
                 if (etatCollision === 'COLLISION_TOTAL') {
                     $j.toast({
@@ -183,6 +251,7 @@ Utils.register(class Transaction {
 
             return resultat;
         } catch (error) {
+            // En cas d'erreur, tente un rollback complet puis recharge la page après envoi des logs
             console.error(`[${this.constructor.name}][executerTransaction] Erreur lors de l'exécution de la transaction. Lancement du rollback.`, error);
             const debutGestionErreur = moment();
             try {
@@ -202,6 +271,7 @@ Utils.register(class Transaction {
             setTimeout(() => location.href = location.href, tempsRestant);
             throw error;
         } finally {
+            // Retire systématiquement les écouteurs UI et met à jour le compteur global
             window.removeEventListener('beforeunload', this.bloquerFermetureEtRafraichissement);
             document.removeEventListener('click', this.intercepterClicsDestructeurs, true);
             document.removeEventListener('submit', this.intercepterSoumissionsFormulaire, true);
@@ -211,7 +281,8 @@ Utils.register(class Transaction {
     }
 
     /**
-     * Retourne true s'il y a au moins une opération enregistrée dans la transaction.
+     * Retourne `true` s'il y a au moins une opération active (hors suppressions) enregistrée.
+     *
      * @returns {Boolean}
      * @private
      */
@@ -221,8 +292,11 @@ Utils.register(class Transaction {
             this.transferts.length > 0;
     }
 
+    // --- Journalisation des opérations ---
+
     /**
-     * Enregistre la création d'un ObjetForum.
+     * Enregistre la création d'un `ObjetForum`.
+     *
      * @param {ObjetForum} objetForum - L'instance de l'objet créé.
      */
     enregistrerCreation(objetForum) {
@@ -234,7 +308,8 @@ Utils.register(class Transaction {
     }
 
     /**
-     * Enregistre la modification d'un ObjetForum.
+     * Enregistre la modification d'un `ObjetForum` en conservant sa première version sérialisée.
+     *
      * @param {ObjetForum} objetForum - L'instance de l'objet modifié.
      */
     enregistrerModification(objetForum) {
@@ -242,6 +317,7 @@ Utils.register(class Transaction {
             return;
         }
 
+        // Un objet créé durant cette même transaction sera simplement supprimé au rollback
         if (this.creations.includes(objetForum)) {
             return;
         }
@@ -259,7 +335,8 @@ Utils.register(class Transaction {
     }
 
     /**
-     * Enregistre le transfert d'un ObjetForum.
+     * Enregistre le transfert d'un `ObjetForum` en mémorisant sa section d'origine.
+     *
      * @param {ObjetForum} objetForum - L'instance du sujet transféré.
      */
     enregistrerTransfert(objetForum) {
@@ -279,7 +356,9 @@ Utils.register(class Transaction {
     }
 
     /**
-     * Enregistre la suppression d'un ObjetForum.
+     * Enregistre la suppression d'un `ObjetForum` afin de pouvoir le recréer en cas de rollback.
+     * Si l'objet a été créé dans la même transaction, il est simplement retiré de `creations`.
+     *
      * @param {ObjetForum} objetForum - L'instance de l'objet supprimé.
      */
     enregistrerSuppression(objetForum) {
@@ -315,13 +394,20 @@ Utils.register(class Transaction {
         }
     }
 
+    // --- Annulation et vérification d'intégrité ---
+
     /**
-     * Annule toutes les modifications enregistrées.
+     * Annule toutes les modifications enregistrées en ordre inverse de dépendance :
+     * recréation des suppressions, retour des transferts, restauration des modifications,
+     * puis suppression des créations.
+     *
+     * @async
+     * @returns {Promise<void>}
      */
     async annuler() {
         this.rollbacking = true;
 
-        // 1. Suppressions (Recréations) dans l'ordre inverse
+        // 1. Suppressions (recréations) dans l'ordre inverse
         const suppressionsInverse = [...this.suppressions].reverse();
         for (const entry of suppressionsInverse) {
             try {
@@ -343,7 +429,7 @@ Utils.register(class Transaction {
             }
         }
 
-        // 2. Transferts
+        // 2. Transferts : replace chaque sujet dans sa section source
         for (const { objetForum, idSectionSource } of this.transferts) {
             try {
                 await objetForum.transferer(idSectionSource);
@@ -352,7 +438,7 @@ Utils.register(class Transaction {
             }
         }
 
-        // 3. Modifications
+        // 3. Modifications : recharge et réenregistre l'état initial sérialisé
         for (const { objetForum, stringInitial } of this.modifications) {
             try {
                 await objetForum.chargerDepuisString(stringInitial);
@@ -362,7 +448,7 @@ Utils.register(class Transaction {
             }
         }
 
-        // 4. Créations dans l'ordre inverse
+        // 4. Créations dans l'ordre inverse (enfants avant parents)
         const creationsInverse = [...this.creations].reverse();
         for (const objet of creationsInverse) {
             try {
@@ -371,11 +457,14 @@ Utils.register(class Transaction {
                 console.error(`[Transaction] Erreur lors du rollback de création:`, e);
             }
         }
-
     }
 
     /**
-     * Exécute les actions après l'annulation de la transaction.
+     * Exécute les actions compensatoires côté Fourmizzz après l'annulation de la transaction
+     * (annulation des convois créés pendant la transaction s'ils sont encore présents sur la page).
+     *
+     * @async
+     * @returns {Promise<void>}
      */
     async executerActionsApresAnnuler() {
         const convoisCrees = this.creations.filter(obj => obj.constructor.name === 'Convoi');
@@ -395,14 +484,18 @@ Utils.register(class Transaction {
     }
 
     /**
-     * Vérifie l'état actuel sur le forum après une transaction pour détecter des collisions.
-     * @returns {Promise<String>} Le statut global: 'OK', 'COLLISION_TOTAL', ou 'COLLISION_INCOHERENT'.
+     * Vérifie l'état actuel sur le forum après une transaction pour détecter d'éventuelles
+     * collisions avec un autre utilisateur. Les objets déjà altérés sont retirés des listes
+     * de rollback afin de ne pas écraser une modification tierce.
+     *
+     * @async
+     * @returns {Promise<String>} Le statut global : `'OK'`, `'COLLISION_TOTAL'` ou `'COLLISION_INCOHERENT'`.
      */
     async verifierEtatForum() {
+        // Tableau de booléens (true = succès unitaire, false = échec unitaire)
+        const resultatsUnitaires = [];
 
-        const resultatsUnitaires = []; // Tableau de booleans (true = Succès unitaire, false = Échec unitaire)
-
-        // Déterminer la liste unique des objets actifs (creations, modifications, transferts non présents dans suppressions et sans parent supprimé)
+        // Détermine la liste unique des objets actifs (non supprimés et sans parent supprimé)
         const idSuppressions = new Set(this.suppressions.map(s => s.objet));
         const estExclu = (o) => idSuppressions.has(o) || (o.objetParent && idSuppressions.has(o.objetParent));
         const actifs = new Set();
@@ -410,7 +503,7 @@ Utils.register(class Transaction {
         this.modifications.forEach(m => { if (!estExclu(m.objetForum)) actifs.add(m.objetForum); });
         this.transferts.forEach(t => { if (!estExclu(t.objetForum)) actifs.add(t.objetForum); });
 
-        // Pour chaque objet actif
+        // Contrôle chaque objet actif selon les opérations qui lui ont été appliquées
         for (const objet of actifs) {
             const formatLieu = objet.getLastLocation();
             const estSujet = (formatLieu.lieu === 'titre');
@@ -481,6 +574,7 @@ Utils.register(class Transaction {
                 }
             }
 
+            // Retire les opérations en collision des files de rollback pour préserver l'état tiers
             if (!resValeur) {
                 if (inCreations) {
                     this.creations = this.creations.filter(o => o !== objet);

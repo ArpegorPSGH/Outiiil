@@ -7,17 +7,23 @@
 * Classe de gestion du traceur des alliances
 *
 * @class TraceurAlliance
+* @extends Traceur
 */
 Utils.register(class TraceurAlliance extends Traceur {
     /**
-    *
-    */
+     * Construit un traceur d'alliance.
+     * @param {boolean} [etat=false] - Indique si le traceur est actif.
+     * @param {number} [intervalle=5] - Intervalle entre deux releves (en minutes).
+     */
     constructor(etat = false, intervalle = 5) {
         super(1, etat, intervalle, 1);
     }
     /**
-    * @private
-    */
+     * Recupere le classement des alliances depuis l'API Fourmizzz.
+     * @private
+     * @param {number} numeroPage - Numero de la page du classement.
+     * @returns {Promise<Object>} Les donnees du classement.
+     */
     #getClassement(numeroPage) {
         return $j.ajax({
             type: "get",
@@ -32,14 +38,17 @@ Utils.register(class TraceurAlliance extends Traceur {
         });
     }
     /**
-    * @private
-    */
+     * Recupere les evenements du traceur des alliances.
+     * @private
+     * @returns {Promise<String>} Le texte des evenements.
+     */
     #getInformation() {
         return $j.get(`http://outiiil.fr/fzzz/${Utils.serveur}/event/team`);
     }
     /**
-    *
-    */
+     * Met a jour les donnees du traceur des alliances et enregistre-les.
+     * @returns {TraceurAlliance} L'instance.
+     */
     tracer() {
         // si le traceur est actif
         if (this._etat) {
@@ -76,8 +85,10 @@ Utils.register(class TraceurAlliance extends Traceur {
         return this;
     }
     /**
-    *
-    */
+     * Affiche le tableau d'informations des alliances du traceur.
+     * @param {String} id - Identifiant de l'element cible.
+     * @returns {TraceurAlliance} L'instance.
+     */
     afficher(id) {
         $j(id).append(`<table id='o_infosTraceurAlliance'><thead style="background-color:${monProfilUtilisateur.parametre["couleur2"].valeur}"><tr><th>Date</th><th>Tag</th><th>Evènement</th></tr></thead></table>`);
         $j("#o_infosTraceurAlliance").DataTable({

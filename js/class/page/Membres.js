@@ -1,45 +1,63 @@
 /*
- * Alliance.js
- * Hraesvelg
+ * Membres.js
+ * Page d'extension pour /alliance.php?Membres (enrichissement du tableau des membres et DataTables).
  **********************************************************************/
 
 /**
- * Classe de fonction pour la page /alliance.php, conforme au framework Page.
+ * Classe de page pour `/alliance.php?Membres`.
+ * Enrichit le tableau des membres avec les joueurs extérieurs, les colonnes publiques/privées,
+ * les indicateurs d'attaque/défense, les statistiques d'alliance et DataTables.
  *
  * @class Membres
- * @extends {Page}
+ * @extends Page
  */
 Utils.register(class Membres extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {{href: string}}
+     */
     static URIs = { href: "/alliance.php?Membres" };
 
     /**
-     * Liste unifiée des fonctionnalités à exécuter sur la page Alliance.
-     * L'ordre est crucial.
+     * Liste unifiée des fonctionnalités exécutées sur la page Membres.
+     * L'ordre est crucial pour la cohérence des colonnes et des statistiques.
+     *
+     * @static
      * @type {Array<Function|typeof FonctionnaliteAlliance>}
      */
     static FONCTIONNALITES = [
-        // Étape 1: Ajout des lignes des joueurs extérieurs
+        // Étape 1 : Ajout des lignes des joueurs extérieurs
         JoueursExterieurs,
 
-        // Étape 2: Mise en forme et enrichissement du tableau (membres intérieurs)
+        // Étape 2 : Mise en forme et enrichissement du tableau (membres intérieurs)
         this.prototype.afficherColonnesPubliques,
         this.prototype.afficherIndicateursAttaqueDefense,
         DonneesPrivees,
         ModifierGrade,
 
-        // Étape 3: Calculs finaux sur le tableau complet
+        // Étape 3 : Calculs finaux sur le tableau complet
         this.prototype.afficherStatsEtCompteurs,
 
-        // Étape 4: Ajout des boutons du tableau
+        // Étape 4 : Ajout des boutons et initialisation de DataTables
         this.prototype.ajouterBoutonsDataTable,
 
-        // Étape 5: Ajout des boutons d'action
+        // Étape 5 : Ajout des boutons d'action
         Recenser,
         Actualiser
     ];
 
     /**
-     * Constructeur de la classe Membres.
+     * Modèle de l'alliance courante regroupant les joueurs affichés dans le tableau.
+     *
+     * @protected
+     * @type {Alliance}
+     */
+    _alliance = null;
+
+    /**
+     * Initialise la page Membres avec l'alliance du joueur courant.
      */
     constructor() {
         super();
@@ -47,13 +65,16 @@ Utils.register(class Membres extends Page {
     }
 
     /**
-     * Récupère l'indice ou les indices d'une ou plusieurs colonnes du tableau des membres de l'alliance à partir de leur(s) nom(s) d'en-tête.
-     * @param {String|String[]} nomEnTete - Le texte de l'en-tête de la colonne, ou une liste de textes d'en-tête.
-     * @returns {Number|Number[]} L'indice de la colonne (base 0) si unique et un seul nom d'en-tête est fourni,
-     *                            une liste d'indices si plusieurs noms d'en-tête sont fournis ou si un nom unique correspond à plusieurs colonnes,
-     *                            ou -1 si aucune colonne n'est trouvée pour un nom unique.
+     * Récupère l'indice ou les indices d'une ou plusieurs colonnes du tableau des membres
+     * à partir de leur(s) nom(s) d'en-tête, en tenant compte des `colspan`.
+     *
+     * @param {string|string[]} nomEnTete - Texte de l'en-tête de la colonne, ou liste de textes d'en-tête.
+     * @returns {number|number[]} Indice de la colonne (base 0) si unique pour un seul nom fourni,
+     *                            liste d'indices si plusieurs noms sont fournis ou si plusieurs colonnes correspondent,
+     *                            ou `-1` si aucune colonne n'est trouvée pour un nom unique.
      */
     getColonneIndex(nomEnTete) {
+        // Parcours des <th> en cumulant les colspans pour obtenir les indices réels des colonnes
         const allHeaderTexts = [];
         const headerIndices = [];
         let currentIdx = 0;
@@ -65,6 +86,7 @@ Utils.register(class Membres extends Page {
             currentIdx += colspan;
         });
 
+        // Recherche des indices correspondant à un libellé d'en-tête normalisé
         const findIndicesForSingleHeader = (singleNomEnTete) => {
             const cleanedNomEnTete = singleNomEnTete.trim().replace(/\s+/g, ' ');
             const foundIndices = [];
@@ -79,6 +101,7 @@ Utils.register(class Membres extends Page {
             return foundIndices;
         };
 
+        // Retour adapté selon que l'appelant demande une ou plusieurs colonnes
         if (Array.isArray(nomEnTete)) {
             let resultIndices = [];
             nomEnTete.forEach(name => {
@@ -98,8 +121,11 @@ Utils.register(class Membres extends Page {
     }
 
     /**
-     * Initialise la page Alliance.
-     * Attend le chargement du tableau des membres avant d'appeler l'initialisation du framework.
+     * Initialise la page Membres en reconstruisant l'en-tête du tableau `#tabMembresAlliance`
+     * (immédiatement ou dès son apparition via Ajax) avant d'exécuter les fonctionnalités.
+     *
+     * @override
+     * @async
      * @returns {Promise<void>}
      */
     async init() {
@@ -110,12 +136,12 @@ Utils.register(class Membres extends Page {
             $j("#tabMembresAlliance tfoot").remove();
             $j("#tabMembresAlliance tr.alt:first").remove(); // Préférer supprimer par classe pour cibler l'en-tête original
 
-            // Ajouter le thead avec les en-têtes de base (12 colonnes couvertes via 11 <th>)
+            // Ajout du thead avec les en-têtes de base (12 colonnes couvertes via 11 <th>)
             $j("#tabMembresAlliance").prepend(`<thead><tr class='alt'><th></th><th></th><th>Rang</th><th>Pseudo</th><th></th><th>Terrain de Chasse</th><th></th><th><span style='padding-right:10px'>Technologie</span></th><th><span style='padding-right:10px'>Fourmilière</span></th><th colspan='2'>État</th><th></th></tr></thead>`);
             await super.init();
         } else {
-            // Observer le DOM pour l'apparition du tableau
-            let observer = new MutationObserver(async (mutationsList) => {
+            // Observation du DOM pour attendre l'injection Ajax du tableau
+            const observer = new MutationObserver(async () => {
                 if ($j("#tabMembresAlliance").length) {
                     $j("#tabMembresAlliance thead").remove();
                     $j("#tabMembresAlliance tfoot").remove();
@@ -130,15 +156,17 @@ Utils.register(class Membres extends Page {
     }
 
     /**
-     * Méthode utilitaire pour synchroniser la liste des joueurs de l'alliance
-     * avec l'état actuel du tableau DOM.
-     * Cette méthode est appelée par les fonctionnalités qui ont besoin d'une vue à jour
-     * des joueurs affichés, y compris ceux ajoutés dynamiquement.
+     * Synchronise la liste des joueurs de l'alliance avec l'état actuel du tableau DOM.
+     * Appelée par les fonctionnalités qui nécessitent une vue à jour des joueurs affichés,
+     * y compris ceux ajoutés dynamiquement.
+     *
+     * @async
      * @returns {Promise<void>}
      */
     async synchroniserJoueursDepuisDOM() {
         const joueursDansDOM = {};
 
+        // Résolution dynamique des indices de colonnes car d'autres fonctionnalités peuvent en insérer
         const pseudoColIndex = this.getColonneIndex('Pseudo');
         const tagAllianceColIndex = this.getColonneIndex('Tag Alliance');
         const rangColIndex = this.getColonneIndex('Rang');
@@ -148,11 +176,12 @@ Utils.register(class Membres extends Page {
         const fourmiliereColIndex = this.getColonneIndex('Fourmilière');
         const etatColIndex = this.getColonneIndex('État');
 
+        // Création ou rafraîchissement parallèle d'une instance Joueur pour chaque ligne du tableau
         const promises = $j("#tabMembresAlliance tbody tr").map(async (i, elt) => {
             const row = $j(elt);
             const pseudo = row.find(`td:eq(${pseudoColIndex})`).text().trim().split(' ')[0];
 
-            // Créer une instance de Joueur ou mettre à jour une existante
+            // Création d'une instance Joueur si absente du cache local de l'alliance
             let joueur = this._alliance.joueurs[pseudo];
             if (!joueur && pseudo.length > 0) {
                 const donneesInitiales = {
@@ -163,7 +192,7 @@ Utils.register(class Membres extends Page {
                     'Fourmilière': numeral(row.find(`td:eq(${fourmiliereColIndex})`).text()).value(),
                     'Activité': row.find(`td:eq(${etatColIndex}) img`).attr('src') || '',
                     'Colonisé': row.find(`td:eq(${etatColIndex + 1}) img`).length > 0 || false
-                }
+                };
                 if (tagAllianceColIndex !== -1) {
                     donneesInitiales['Tag Alliance'] = row.find(`td:eq(${tagAllianceColIndex})`).text().trim();
                 }
@@ -180,40 +209,40 @@ Utils.register(class Membres extends Page {
             }
         }).get();
 
-        await Promise.all(promises); // Attendre que toutes les promesses soient résolues
+        await Promise.all(promises);
 
         this._alliance.joueurs = joueursDansDOM;
         console.log("[Membres] synchroniserJoueursDepuisDOM: Joueurs synchronisés depuis le DOM:", this._alliance.joueurs);
     }
 
     /**
-     * Parcourt toutes les lignes du tableau (initiales + extérieures) et ajoute les colonnes TdT et Retour.
+     * Parcourt toutes les lignes du tableau (initiales et extérieures) et ajoute les colonnes TdT et Retour.
+     *
+     * @async
      * @returns {Promise<void>}
      */
     async afficherColonnesPubliques() {
         await this.synchroniserJoueursDepuisDOM();
 
-        // Insérer les en-têtes pour TdT et Retour après la colonne "Fourmilière" dans le thead
+        // Insertion des en-têtes TdT et Retour après la colonne "Fourmilière"
         const thFourmiliere = $j("#tabMembresAlliance thead tr th:contains('Fourmilière')");
         thFourmiliere.after(`<th class="dt-head-center">TdT</th><th class="dt-head-center">Retour</th>`);
-
 
         const pseudoColIndex = this.getColonneIndex('Pseudo');
         const fourmiliereColIndex = this.getColonneIndex('Fourmilière');
 
+        // Calcul parallèle des temps de trajet et heures de retour pour chaque joueur
         const itemsPromises = $j("#tabMembresAlliance tbody tr").map(async (i, elt) => {
             const pseudo = $j(elt).find(`td:eq(${pseudoColIndex})`).text().split(' ')[0];
             const joueur = this._alliance.joueurs[pseudo];
 
             if (joueur) {
-                // Insérer les cellules TdT et Retour après la colonne "Fourmilière"
                 const tempsParcours = await monProfilJoueur.getTempsParcours2(joueur);
                 const tdtDisplay = Utils.intToTime(tempsParcours);
                 const retourDisplay = Utils.roundMinute(tempsParcours).format("D MMM à HH[h]mm");
                 $j(elt).find(`td:eq(${fourmiliereColIndex})`).after(`<td align="center">${tdtDisplay}</td><td align="center">${retourDisplay}</td>`);
             } else {
-                // Si le joueur n'est pas trouvé dans l'alliance (cas inattendu après synchronisation),
-                // ajouter des valeurs par défaut pour éviter les erreurs d'affichage.
+                // Valeurs par défaut pour éviter un décalage de colonnes si un joueur est absent du cache
                 $j(elt).find(`td:eq(${fourmiliereColIndex})`).after(`<td align="center">N/C</td><td align="center">N/C</td>`);
             }
         }).get();
@@ -222,25 +251,28 @@ Utils.register(class Membres extends Page {
     }
 
     /**
-     * Parcourt toutes les lignes et ajoute les icônes d'attaque/défense.
+     * Parcourt toutes les lignes et ajoute les icônes d'attaque/défense lorsque le Compte+ officiel n'est pas actif.
+     *
+     * @async
      * @returns {Promise<void>}
      */
     async afficherIndicateursAttaqueDefense() {
         if (!Utils.comptePlus) {
             await this.synchroniserJoueursDepuisDOM();
             const pseudoColIndex = this.getColonneIndex('Pseudo');
-            const TerrainColIndex = this.getColonneIndex('Terrain de Chasse');
+            const terrainColIndex = this.getColonneIndex('Terrain de Chasse');
 
+            // Évaluation parallèle des plages d'attaque/défense pour chaque autre joueur
             const indicatorsPromises = $j("#tabMembresAlliance tbody tr").map(async (i, elt) => {
                 const pseudo = $j(elt).find(`td:eq(${pseudoColIndex})`).text();
                 const joueur = this._alliance.joueurs[pseudo];
 
                 if (joueur && !await joueur.estJoueurCourant()) {
                     if (await joueur.estAttaquable()) {
-                        $j(elt).find(`td:eq(${TerrainColIndex + 1})`).html(IMG_ATT);
+                        $j(elt).find(`td:eq(${terrainColIndex + 1})`).html(IMG_ATT);
                     }
                     if (await joueur.estAttaquant()) {
-                        $j(elt).find(`td:eq(${TerrainColIndex - 1})`).html(IMG_DEF);
+                        $j(elt).find(`td:eq(${terrainColIndex - 1})`).html(IMG_DEF);
                     }
                 }
             }).get();
@@ -250,12 +282,14 @@ Utils.register(class Membres extends Page {
     }
 
     /**
-     * Affiche les statistiques finales et les compteurs.
-     * Doit s'exécuter après que toutes les modifications de lignes soient terminées.
+     * Calcule et affiche les totaux, moyennes et compteurs d'état dans le pied de tableau.
+     * Doit s'exécuter après que toutes les modifications de colonnes et de lignes sont terminées.
+     *
+     * @async
      * @returns {Promise<void>}
      */
     async afficherStatsEtCompteurs() {
-        await this.synchroniserJoueursDepuisDOM(); // S'assurer que la liste des joueurs est à jour
+        await this.synchroniserJoueursDepuisDOM();
         const totalTerrain = await this._alliance.calculTerrain();
         const totalFourmiliere = await this._alliance.calculFourmiliere();
         const totalTechnologie = await this._alliance.calculTechnologie();
@@ -265,11 +299,9 @@ Utils.register(class Membres extends Page {
         const moyenneFourmiliere = nbJoueurs > 0 ? totalFourmiliere / nbJoueurs : 0;
         const moyenneTechnologie = nbJoueurs > 0 ? totalTechnologie / nbJoueurs : 0;
 
-        // Calculer le nombre de colonnes actuel du tableau en se basant sur la première ligne du tbody.
-        // Cela garantit que toutes les colonnes ajoutées dynamiquement sont prises en compte.
-        let colspanValue = 0;
+        // Détermination dynamique du colspan depuis la première ligne afin d'englober toutes les colonnes ajoutées
         const firstRow = $j("#tabMembresAlliance tbody tr:first");
-        colspanValue = firstRow.find("td").length;
+        const colspanValue = firstRow.find("td").length;
 
         $j("#tabMembresAlliance").append(`
             <tfoot class='${nbJoueurs % 2 ? "ligne_paire" : ""}'>
@@ -285,28 +317,26 @@ Utils.register(class Membres extends Page {
             </tfoot>
         `);
 
-        // Affichage des compteurs par état
+        // Affichage des compteurs par état dans le tableau de légende existant
         const comptesParEtat = await this._alliance.compterJoueursParEtat();
-        // Ces éléments sont généralement dans un simulateur ou une section dédiée,
-        // il faudra adapter le sélecteur si l'emplacement change.
-        // Pour l'instant, on utilise les sélecteurs de l'ancien code pour les images d'état.
         $j(".simulateur table[class='ligne_paire'] tr:eq(0) td:eq(1)").append(` (${comptesParEtat['actif'] || 0})`);
         $j(".simulateur table[class='ligne_paire'] tr:eq(0) td:eq(3)").append(` (${comptesParEtat['vacances'] || 0})`);
-        // Les autres états ('banni', 'inactif', 'colonise') nécessitent une adaptation des sélecteurs
-        // ou l'ajout de nouveaux éléments HTML pour les afficher.
-        // Pour l'exemple, je me base sur les images existantes.
-        $j(".simulateur table[class='ligne_paire'] tr:eq(1) td:eq(1)").append(` (${comptesParEtat['inactif_3_jours'] || 0})`); // Exemple
-        $j(".simulateur table[class='ligne_paire'] tr:eq(1) td:eq(3)").append(` (${comptesParEtat['banni'] || 0})`); // Exemple
-        $j(".simulateur table[class='ligne_paire'] tr:eq(2) td:eq(1)").append(` (${comptesParEtat['inactif_10_jours'] || 0})`); // Exemple
-        $j(".simulateur table[class='ligne_paire'] tr:eq(2) td:eq(3)").append(` (${comptesParEtat['colonise'] || 0})`); // Exemple
+        $j(".simulateur table[class='ligne_paire'] tr:eq(1) td:eq(1)").append(` (${comptesParEtat['inactif_3_jours'] || 0})`);
+        $j(".simulateur table[class='ligne_paire'] tr:eq(1) td:eq(3)").append(` (${comptesParEtat['banni'] || 0})`);
+        $j(".simulateur table[class='ligne_paire'] tr:eq(2) td:eq(1)").append(` (${comptesParEtat['inactif_10_jours'] || 0})`);
+        $j(".simulateur table[class='ligne_paire'] tr:eq(2) td:eq(3)").append(` (${comptesParEtat['colonise'] || 0})`);
     }
 
     /**
-    * Prépare la structure de base du tableau en ajoutant les en-têtes et en initialisant DataTable.
-    * Doit être exécutée en premier dans la liste FONCTIONNALITES.
-    * @returns {Promise<void>}
-    */
+     * Configure les définitions de colonnes et initialise DataTables avec les boutons d'export
+     * et de visibilité sur `#tabMembresAlliance`.
+     * Doit s'exécuter après l'ajout de toutes les colonnes dynamiques.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async ajouterBoutonsDataTable() {
+        // Relevé des en-têtes et de leurs colspans pour aligner les propriétés d'affichage
         const allHeaderTexts = [];
         const colspans = [];
         $j("#tabMembresAlliance thead th").each((i, th) => {
@@ -318,6 +348,7 @@ Utils.register(class Membres extends Page {
         const proprietes = Joueur.recupererProprietesAffichage(allHeaderTexts);
         console.log("[Membres] Properties retrieved:", proprietes);
 
+        // Construction des columnDefs en dépliant les en-têtes multi-colonnes
         const columnDefs = (() => {
             const defs = [{ className: "dt-body-center", targets: "_all" }];
 
@@ -345,7 +376,7 @@ Utils.register(class Membres extends Page {
 
         const terrainIndex = this.getColonneIndex('Terrain de Chasse');
 
-        // Initialiser DataTable
+        // Initialisation de DataTables trié par Terrain de Chasse décroissant
         $j("#tabMembresAlliance").DataTable({
             bPaginate: false,
             bDestroy: true,

@@ -24,15 +24,23 @@ import shutil
 import subprocess
 import sys
 
+# --- Configuration ---
+
+# Forcer l'encodage UTF-8 sur stdout pour afficher correctement les accents sous Windows
 try:
     sys.stdout.reconfigure(encoding="utf-8")
 except (AttributeError, OSError):
     pass
 
+# Chemin racine du dépôt (parent de scripts/)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Fichier listant les dépendances Python requises pour générer la documentation
 REQUIREMENTS_DOC = os.path.join(BASE_DIR, "requirements-doc.txt")
+# Version minimale de Python supportée par les scripts du projet
 MIN_PYTHON = (3, 8)
 
+
+# --- Utilitaires système et PATH ---
 
 def _run_version_cmd(cmd):
     """Exécute une commande de version et retourne la première ligne de sortie ou None."""
@@ -47,9 +55,11 @@ def _run_version_cmd(cmd):
             errors="replace",
         )
         if res.returncode == 0:
+            # Certains outils (ex. anciennes versions ou wrappers) écrivent leur version sur stderr
             out = (res.stdout or res.stderr or "").strip()
             return out.splitlines()[0] if out else "disponible"
     except OSError:
+        # L'exécutable est absent ou inaccessible depuis le PATH courant
         pass
     return None
 
@@ -60,6 +70,8 @@ def _refresh_windows_path():
         return
 
     extra_dirs = []
+    # Relire le PATH système et utilisateur depuis le Registre car un installeur (winget/choco)
+    # ne met pas à jour les variables d'environnement du processus Python déjà lancé
     try:
         import winreg
 
@@ -77,6 +89,7 @@ def _refresh_windows_path():
     except ImportError:
         pass
 
+    # Ajouter les emplacements d'installation standards en secours si le Registre ne les expose pas encore
     program_files = os.environ.get("ProgramFiles", r"C:\Program Files")
     program_files_x86 = os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
     local_app_data = os.environ.get("LOCALAPPDATA", "")
@@ -92,6 +105,7 @@ def _refresh_windows_path():
         os.path.join(user_profile, "scoop", "shims") if user_profile else "",
     ])
 
+    # Dédupliquer les dossiers de façon insensible à la casse sous Windows avant de réécrire PATH
     current_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p]
     seen = {os.path.normcase(os.path.normpath(p)) for p in current_parts}
     for d in extra_dirs:
@@ -103,6 +117,8 @@ def _refresh_windows_path():
             seen.add(norm)
     os.environ["PATH"] = os.pathsep.join(current_parts)
 
+
+# --- Vérification Python et dépendances pip ---
 
 def check_python():
     """Vérifie que l'interpréteur Python respecte la version minimale."""
@@ -126,6 +142,7 @@ def install_python_requirements(check_only=False, upgrade=False):
         return False
 
     if not check_only:
+        # Vérifier la présence de pip et tenter de l'initialiser via ensurepip si absent
         pip_ver = _run_version_cmd([sys.executable, "-m", "pip", "--version"])
         if not pip_ver:
             print("[*] pip absent — tentative d'initialisation via ensurepip...")
@@ -140,6 +157,7 @@ def install_python_requirements(check_only=False, upgrade=False):
             )
             return False
 
+        # Construire et exécuter l'installation pip depuis requirements-doc.txt
         cmd = [sys.executable, "-m", "pip", "install"]
         if upgrade:
             cmd.append("--upgrade")
@@ -151,6 +169,7 @@ def install_python_requirements(check_only=False, upgrade=False):
             print("[ERREUR] Échec de l'installation via pip.", file=sys.stderr)
             return False
 
+    # Vérifier la disponibilité effective des paquets mkdocs et mkdocs-material
     mkdocs_ver = _run_version_cmd([sys.executable, "-m", "mkdocs", "--version"])
     mat_ok = _run_version_cmd(
         [sys.executable, "-c", "import material; print(getattr(material, '__file__', 'ok'))"]
@@ -160,6 +179,7 @@ def install_python_requirements(check_only=False, upgrade=False):
     if mkdocs_ver:
         print(f"[OK] {mkdocs_ver}", flush=True)
     else:
+        # Vider stdout avant d'écrire sur stderr afin d'éviter l'entrelacement des lignes dans le terminal
         sys.stdout.flush()
         print("[MANQUANT] mkdocs (exécutez : python scripts/install_deps.py)", file=sys.stderr)
         ok = False
@@ -173,6 +193,8 @@ def install_python_requirements(check_only=False, upgrade=False):
 
     return ok
 
+
+# --- Installation et vérification des outils système ---
 
 def _print_install_hint(tool):
     """Affiche une indication d'installation manuelle adaptée au système d'exploitation."""
@@ -204,6 +226,7 @@ def _sudo_prefix():
     """Retourne ['sudo'] sur POSIX si l'utilisateur n'est pas root et que sudo existe."""
     if os.name == "nt":
         return []
+    # Éviter sudo inutile si le script tourne déjà en root (ex. conteneur Docker)
     if hasattr(os, "geteuid") and os.geteuid() == 0:
         return []
     return ["sudo"] if shutil.which("sudo") else []
@@ -213,13 +236,16 @@ class _SystemInstaller:
     """Encapsule la détection du gestionnaire de paquets système et l'installation des outils."""
 
     def __init__(self):
+        """Initialise le détecteur de plateforme et l'état de mise à jour apt."""
         self.system = platform.system().lower()
+        # Mémorise si `apt-get update` a déjà été exécuté durant cette session pour éviter les répétitions
         self._apt_updated = False
 
     def install(self, tool):
         """Tente d'installer `tool` ('node', 'git' ou 'gh'). Retourne True si disponible après coup."""
         if "windows" in self.system:
             ok = self._install_windows(tool)
+            # Recharger le PATH Windows pour rendre immédiatement visible l'outil fraîchement installé
             _refresh_windows_path()
             return ok or (shutil.which(tool) is not None)
         if "darwin" in self.system:
@@ -229,11 +255,13 @@ class _SystemInstaller:
         return ok or (shutil.which(tool) is not None)
 
     def _run(self, cmd):
+        """Exécute une commande d'installation système et retourne True si le code de sortie est nul."""
         print(f"    Exécution : {' '.join(cmd)}")
         res = subprocess.run(cmd, cwd=BASE_DIR)
         return res.returncode == 0
 
     def _install_windows(self, tool):
+        """Tente l'installation d'un outil sous Windows via winget, choco puis scoop."""
         if shutil.which("winget"):
             ids = {
                 "node": "OpenJS.NodeJS.LTS",
@@ -258,6 +286,7 @@ class _SystemInstaller:
         return False
 
     def _install_macos(self, tool):
+        """Tente l'installation d'un outil sous macOS via Homebrew ou xcode-select pour Git."""
         if shutil.which("brew"):
             pkgs = {"node": "node", "git": "git", "gh": "gh"}
             return self._run(["brew", "install", pkgs[tool]])
@@ -266,6 +295,7 @@ class _SystemInstaller:
         return False
 
     def _install_linux(self, tool):
+        """Tente l'installation d'un outil sous Linux selon le gestionnaire de paquets disponible."""
         sudo = _sudo_prefix()
         if shutil.which("apt-get"):
             pkgs = {"node": "nodejs", "git": "git", "gh": "gh"}
@@ -293,6 +323,7 @@ class _SystemInstaller:
 
 def check_and_install_external_tools(check_only=False, skip_gh=False):
     """Vérifie et installe automatiquement si nécessaire les outils système (node, git, gh)."""
+    # Définition des outils : (binaire, nom affiché, commande de version, obligatoire, rôle)
     tools = [
         ("node", "Node.js", ["node", "--version"], True, "requis pour la documentation AST"),
         ("git", "Git", ["git", "--version"], True, "requis pour release/test_prod/rollback"),
@@ -308,11 +339,13 @@ def check_and_install_external_tools(check_only=False, skip_gh=False):
             print(f"[IGNORÉ] {display_name} ('{bin_name}') ignoré (--no-gh).")
             continue
 
+        # Outil déjà présent dans le PATH : afficher sa version et passer au suivant
         if shutil.which(bin_name):
             ver = _run_version_cmd(ver_cmd) or "disponible"
             print(f"[OK] {display_name} : {ver}")
             continue
 
+        # En mode --check, signaler l'absence sans modifier le système
         if check_only:
             tag = "[MANQUANT]" if required else "[OPTIONNEL]"
             if required:
@@ -325,6 +358,7 @@ def check_and_install_external_tools(check_only=False, skip_gh=False):
                 _print_install_hint(bin_name)
             continue
 
+        # Tentative d'installation automatique lorsque l'outil est absent
         print(f"[*] {display_name} ('{bin_name}') absent — tentative d'installation automatique...")
         installed = installer.install(bin_name)
         if installed and shutil.which(bin_name):
@@ -332,6 +366,7 @@ def check_and_install_external_tools(check_only=False, skip_gh=False):
             print(f"[OK] {display_name} installé : {ver}")
             installed_any = True
         elif installed:
+            # Sous Windows notamment, certains installeurs modifient le PATH système sans visibilité immédiate
             print(
                 f"[AVERTISSEMENT] {display_name} a été installé mais '{bin_name}' n'est pas encore visible "
                 f"dans le PATH de ce terminal. Redémarrez le terminal après la fin du script."
@@ -357,7 +392,10 @@ def check_and_install_external_tools(check_only=False, skip_gh=False):
     return required_ok
 
 
+# --- Point d'entrée CLI ---
+
 def main():
+    """Analyse les arguments CLI et orchestre la vérification/installation des dépendances."""
     parser = argparse.ArgumentParser(
         description="Installe et vérifie les dépendances du projet Outiiil."
     )

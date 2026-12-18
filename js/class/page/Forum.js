@@ -1,19 +1,28 @@
 /*
  * Forum.js
- * Hraesvelg
+ * Page d'extension pour /alliance.php?forum_menu (réexécution lors des rechargements Ajax du forum).
  **********************************************************************/
 
 /**
- * Classe de fonction pour la page /alliance.php?forum_menu.
+ * Classe de page pour `/alliance.php?forum_menu`.
+ * Exécute les fonctionnalités de forum et les réapplique après chaque navigation Ajax dans `#alliance`.
  *
  * @class Forum
- * @extends {Page}
+ * @extends Page
  */
 Utils.register(class Forum extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {{href: string}}
+     */
     static URIs = { href: "/alliance.php?forum_menu" };
 
     /**
-     * Liste unifiée des fonctionnalités à exécuter sur la page Forum.
+     * Liste unifiée des fonctionnalités exécutées sur la page Forum.
+     *
+     * @static
      * @type {Array<Function|typeof FonctionnaliteAlliance>}
      */
     static FONCTIONNALITES = [
@@ -22,44 +31,34 @@ Utils.register(class Forum extends Page {
         CopierLogs
     ];
 
-    constructor() {
-        super();
-        /**
-        * liste des joueurs.
-        */
-        this._monAlliance = null;
-    }
-
-    get alliance() {
-        return this._monAlliance;
-    }
-
-    set alliance(newAlliance) {
-        this._monAlliance = newAlliance;
-    }
-
     /**
-     * Initialisation spécifique au forum :
-     * lance init() native, puis installe un MutationObserver pour réévaluer 
-     * le chargement des sections Ajax.
+     * Initialise la page Forum et installe un MutationObserver pour relancer
+     * les fonctionnalités après chaque rechargement Ajax de la zone `#alliance`.
+     *
+     * @override
+     * @async
+     * @returns {Promise<void>}
      */
     async init() {
-        // Exécution initiale du framework
+        // Exécution initiale des fonctionnalités de la page
         await super.init();
 
-        // Récupération des données du forum pour communiquer (mutation observer)
-        // Utile parce que l'arborescence Ajax (clic sur une catégorie) remplace 
-        // une partie de #alliance ou de l'intérieur de #alliance.
-        let observer = new MutationObserver(async (mutationsList) => {
-            // Lors d'une mutation, on réexécute init() simplifié (ou majIdsSections + les fonctionnalités admin)
-            // Pour être propre avec le framework, on peut simplement rejouer les fonctionnalités.
-            // On s'assure de ne pas boucler avec l'observer.
+        // La navigation dans le forum remplace le contenu de #alliance via Ajax :
+        // on observe ses mutations pour réexécuter les fonctionnalités à chaque changement
+        const observer = new MutationObserver(async () => {
+            // Déconnexion temporaire pour éviter une boucle infinie lors des modifications DOM du framework
             observer.disconnect();
             await super.init();
-            observer.observe($j("#alliance")[0], { childList: true });
+            const alliance = $j("#alliance");
+            if (alliance.length) {
+                observer.observe(alliance[0], { childList: true });
+            }
         });
-        if ($j("#alliance").length) {
-            observer.observe($j("#alliance")[0], { childList: true });
+
+        // Démarrage de l'observation si le conteneur du forum est présent dans le DOM
+        const alliance = $j("#alliance");
+        if (alliance.length) {
+            observer.observe(alliance[0], { childList: true });
         }
     }
 });

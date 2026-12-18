@@ -2,14 +2,31 @@
  * GererCommandes.js
  * Fonctionnalité d'alliance pour la gestion des commandes de ressources.
  */
+/**
+ * Fonctionnalité d'alliance : Gestion des commandes de ressources.
+ *
+ * @class GererCommandes
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class GererCommandes extends FonctionnaliteAlliance {
+    /**
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
+     */
     static ABREVIATIONS_HISTORY = ['GC'];
 
-    /** @type {Array<Commande>} */
+    /**
+     * Liste des commandes chargées depuis le forum.
+     * @type {Array<Commande>}
+     */
     commandes = [];
 
     /**
      * Point d'entrée principal de la fonctionnalité.
+     * @override
+     * @async
+     * @returns {Promise<void>}
      */
     async run() {
         // Charger toutes les commandes via le framework
@@ -36,6 +53,8 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Affiche le tableau des commandes.
+     * @async
+     * @returns {Promise<void>}
      */
     async afficherTableauCommandes() {
         if ($j("#o_tableListeCommande").length === 0) {
@@ -74,61 +93,8 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
             });
 
             $j("#o_tableListeCommande_wrapper .dt-buttons").prepend(`<a id="o_ajouterCommande" class="dt-button" href="#"><span>Commander</span></a>`);
+            /** @sequence Ouvrir la boîte de création d'une nouvelle commande */
             $j("#o_ajouterCommande").onActionSecurisee('click', this, async (e) => {
-                // $("#o_ajouterCommande").on('click', async (e) => {
-                // await commandeTest.enregistrerSurForum();
-
-                // let commandeTest2 = this.commandes[0];
-                // await commandeTest2.ecrire('Matériaux Demandés', 1000);
-                // await commandeTest2.enregistrerSurForum();
-                // await commandeTest2.transferer(50769);
-
-                // let commandeTest2 = this.commandes[0];
-                // await commandeTest2.ecrire('Matériaux Demandés', 1000);
-                // await commandeTest2.enregistrerSurForum();
-                // let convoiTest = commandeTest2.objetsForumContenus[0];
-                // await convoiTest.ecrire('Matériaux', 50);
-                // await convoiTest.enregistrerSurForum();
-                // await convoiTest.supprimer();
-                // await commandeTest2.supprimer();
-
-                // let convoiTest = new Convoi(this);
-                // let commandeTest3 = this.commandes[1];
-                // commandeTest3.objetsForumContenus = [convoiTest];
-                // convoiTest.objetParent = commandeTest3;
-                // await commandeTest3.enregistrerSurForum();
-
-                // let convoiTest2 = this.commandes[2].objetsForumContenus[0];
-                // await convoiTest2.ecrire('Matériaux', 50);
-                // await this.commandes[2].enregistrerSurForum()
-
-                // this.commandes[0].objetsForumContenus = [convoiTest];
-                // convoiTest.objetParent = this.commandes[0];
-                // await this.commandes[0].enregistrerSurForum();
-
-                // console.log('commandeTest:', commandeTest);
-                // await commandeTest.enregistrerSurForum();
-                // await commandeTest.transferer(50769);
-                // await convoiTest.ecrire('Matériaux', 100);
-                // await this.commandes[0].enregistrerSurForum();
-                // console.log('début attente');
-                // await Utils.sleep(120000);
-                //     await commandeTest.enregistrerSurForum();
-                //     await commandeTest.transferer(50769);
-                //     await convoiTest.ecrire('Matériaux', 100);
-                //     await commandeTest.enregistrerSurForum();
-                //     await commandeTest.ecrire('Matériaux Demandés', 1000000);
-                //     await commandeTest.enregistrerSurForum();
-                //     await commandeTest.transferer(50908);
-                //     await convoiTest.ecrire('Matériaux', 10000);
-                //     await commandeTest.enregistrerSurForum();
-                // await convoiTest.supprimer();
-                // });
-                // await this.executerTransaction(async () => {
-                // await commandeTest.supprimer();
-                //     await Utils.sleep(10000);
-                //     throw new Error('Erreur de test');
-                // });
 
                 // On essaie de réutiliser une commande non encore enregistrée si elle existe
                 let nouvelleCommande = this.commandes.find(c => !c.idSujet);
@@ -149,6 +115,8 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Actualise le tableau des commandes.
+     * @async
+     * @returns {Promise<void>}
      */
     async actualiserCommandes() {
         let total = 0, totalRouge = 0;
@@ -203,10 +171,12 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Configure le formulaire de convoi.
+     * @returns {void}
      */
     formulaireConvoi() {
         $j("input[name='convoi']").before("<input id='o_idCommande' type='hidden' value='-1' name='o_idCommande'/>")
             .after(` <button id='o_resetConvoi'>Effacer</button>`)
+            /** @sequence Envoyer le convoi préparé via le formulaire */
             .onActionSecurisee('click', this, async (e) => {
                 const idCommande = $j("#o_idCommande").val();
                 if (idCommande == -1) return true;
@@ -267,6 +237,7 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
                 return false;
             });
 
+        /** @sequence Effacer le formulaire de convoi */
         $j("#o_resetConvoi").click((e) => {
             e.preventDefault();
             $j("#pseudo_convoi, #input_nbNourriture, #input_nbMateriaux, #input_nbOuvriere, #o_idCommande").val("");
@@ -307,8 +278,11 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Attache les listeners pour l'annulation de convoi.
+     * @protected
+     * @returns {void}
      */
     _attacherListenersAnnulationConvoi() {
+        /** @sequence Annuler un convoi en cours via le lien Fourmizzz */
         $j("a[href*='commerce.php?annuler=']").onActionSecurisee('click', this, (e) => {
             const match = $j(e.currentTarget).attr('href').match(/annuler=(\d+)/);
             if (match) {
@@ -320,6 +294,9 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Traite le convoi après envoi au jeu.
+     * @protected
+     * @async
+     * @returns {Promise<void>}
      */
     async _traiterConvoiApresEnvoiJeu() {
         try {
@@ -395,6 +372,9 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
 
     /**
      * Traite l'annulation de convoi après rechargement.
+     * @protected
+     * @async
+     * @returns {Promise<void>}
      */
     async _traiterAnnulationConvoiApresRechargement() {
         try {
@@ -436,6 +416,8 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
     /**
      * Active la prochaine commande "En attente" si aucune commande n'est actuellement "En cours".
      * @private
+     * @async
+     * @returns {Promise<void>}
      */
     async #activerProchaineCommandeSiBesoin() {
         let cmdSuivante = null;
@@ -462,6 +444,8 @@ Utils.register(class GererCommandes extends FonctionnaliteAlliance {
      * Repasse les commandes indûment activées en attente si une commande précédente a été ressuscitée.
      * @param {number} idSujetRessuscite - L'ID du sujet de la commande qui vient d'être remise en cours.
      * @private
+     * @async
+     * @returns {Promise<void>}
      */
     async #repasserEnAttenteProchaineCommande(idSujetRessuscite) {
         for (const cmd of this.commandes) {

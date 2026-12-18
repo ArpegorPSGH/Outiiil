@@ -16,7 +16,12 @@ Créer une documentation utilisateur et développeur.
 - [x] Compléter le readme avec les liens vers la doc release et les instructions, ainsi que le AGENTS.md comme point d'entrée pour le développement assisté par IA.
 - [x] Mentionner que les suggestions d'amélioration doivent être faites en contribuant à ou créant des issues sur la page du projet (mettre un lien vers la page des issues du projet dans le readme et les instructions d'utilisation au moment de parler du signalement de bug).
 - [x] Ajouter image livre pour boite documentation
-- [ ] Vérifier que le code (y compris scripts) et les guides actuels satisfont aux instructions de développement (notamment signatures et descriptions JSDoc et commentaires code).
+- [x] Vérifier que le code (y compris scripts) et les guides actuels satisfont aux instructions de développement (notamment signatures et descriptions JSDoc et commentaires code).
+- [ ] S'assurer qu'un autre développeur ne peut pas effectuer de release ni de pré-déploiement sur mon repo. Ajouter dans la documentation comment configurer un repo de pré-déploiement.
+- [ ] Vérifier que la suite complète n'est effectué que dans le script de release. Vérifier les tests liés au pré-déploiement. (guide développement + card tests)
+- [ ] Lier les tests autres que sur le site direct au push et pull request sur le repo (tests on push copiés avec fork? Si oui, pas besoin de tests sur pull request?). Ajouter dans la doc qu'en cas de tests pré-déploiement avant de faire un commit, pour éviter de multiples rounds de tests automatiques, effectuer uniquement le commit en local, et pusher après validation pré-déploiement.
+- [ ] Gérer le cas où un décalage entre Fourmizzz et les fixtures actuelles cause un échec des tests alors que le code marche sur le vrai site. Mettre à jour guide développement et card tests.
+- [ ] Donner la possibilité de lancer une liste spécifique de tests (full suite ou autre), en plus du lancement des séries de test classiques. Renseigner cette possibilité dans la doc développement et card tests.
 
 ## Plan d'Implémentation
 

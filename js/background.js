@@ -1,76 +1,272 @@
 /*
  * background.js
- * Static bootstrapper - Service Worker (MV3).
+ * Socle statique de l'extension - Service Worker (MV3).
  *
- * Responsibilities:
- *   1. Generic Chrome API RPC dispatcher (resolves any chrome.* path dynamically).
- *   2. Dynamic runtime update coordinator (version check, download, hash verification,
- *      register/update userScripts).
- *   3. Event routing (forwards chrome.* events back to the runtime via the bridge).
+ * Responsabilités :
+ *   1. Dispatch RPC générique des API `chrome.*` (résolution dynamique des chemins).
+ *   2. Coordination des mises à jour dynamiques du runtime (vérification de version,
+ *      téléchargement, vérification SHA-256, enregistrement/mise à jour du userScript).
+ *   3. Routage d'événements (relais des événements `chrome.*` vers le runtime via le bridge).
+ *   4. Cache L1/L2 (IndexedDB) et polling en arrière-plan des exports publics Fourmizzz.
  *
- * This file is part of the stable bootstrapper and must avoid game-specific logic.
+ * Ce fichier fait partie du socle stable et ne doit contenir aucune logique métier de jeu.
  */
 
 // --- Configuration ---
+
+/**
+ * Mode développement : `true` charge les sources locales, `false` télécharge le runtime distant.
+ *
+ * @type {boolean}
+ * @const
+ */
 const DEV_MODE = true;
 
-// SOCLE_HASH is baked into the extension at release time (generate_zip_socle).
-// In dev source it is null — production builds patch it to the computed hash.
-// Used to detect when the installed socle is incompatible with the remote runtime.
+/**
+ * Empreinte SHA-256 du socle injectée lors du build de production (`null` en développement).
+ *
+ * @type {?string}
+ * @const
+ */
 const SOCLE_HASH = null;
 
+/**
+ * Propriétaire GitHub du dépôt hébergeant les releases et GitHub Pages.
+ *
+ * @type {string}
+ * @const
+ */
 const GITHUB_OWNER = 'ArpegorPSGH';
+
+/**
+ * Nom du dépôt GitHub cible (patché sur `Outiiil-test` en pré-déploiement).
+ *
+ * @type {string}
+ * @const
+ */
 const GITHUB_REPO = 'Outiiil';
+
+/**
+ * Préfixe des archives zip de release du socle (ex. `Outiiil-v`).
+ *
+ * @type {string}
+ * @const
+ */
 const GITHUB_ZIP_PREFIX = 'Outiiil-v';
+
+/**
+ * URL de la page des releases GitHub du dépôt.
+ *
+ * @type {string}
+ * @const
+ */
 const GITHUB_RELEASES_URL = 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/releases';
-const GITHUB_LATEST_RELEASE_URL = 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO + '/releases/latest';
+
+/**
+ * URL de base du répertoire `dist/` distant utilisé pour les mises à jour dynamiques du runtime.
+ *
+ * @type {string}
+ * @const
+ */
 const BASE_UPDATE_URL = 'https://arpegorpsgh.github.io/Outiiil/dist/';
+
 // URL de base de la documentation technique auto-générée (GitHub Pages), dérivée
-// de BASE_UPDATE_URL (dist/ → doc/). Le bouton "Documentation" du toast bloqué
-// ouvre le guide d'installation de la DERNIERE version servie sur la branche
-// release (doc/guides/installation/), en production comme en pré-déploiement.
+// de BASE_UPDATE_URL (dist/ -> doc/). Le bouton "Documentation" du toast bloqué
+// ouvre le guide d'installation de la dernière version servie sur la branche
+// déployée (doc/guides/installation/), en production comme en pré-déploiement.
+/**
+ * URL de base de la documentation technique auto-générée (dérivée de `BASE_UPDATE_URL`).
+ *
+ * @type {string}
+ * @const
+ */
 const DOC_BASE_URL = BASE_UPDATE_URL.replace(/\/dist\/$/, '/doc/');
+
+/**
+ * URL directe vers le guide d'installation de la documentation en ligne.
+ *
+ * @type {string}
+ * @const
+ */
 const DOC_INSTALLATION_URL = DOC_BASE_URL + 'guides/installation/';
+
+/**
+ * Nom de la branche Git déployée sur GitHub Pages (`release` en prod, `test` en pré-déploiement).
+ *
+ * @type {string}
+ * @const
+ */
 const DEPLOYED_BRANCH = 'release';
+
+/**
+ * URL distante du manifeste `version.json` décrivant le runtime disponible.
+ *
+ * @type {string}
+ * @const
+ */
 const VERSION_URL = BASE_UPDATE_URL + 'version.json';
+
+/**
+ * Motifs d'URL Fourmizzz ciblés par l'injection du script utilisateur et le polling des exports.
+ *
+ * @type {string[]}
+ * @const
+ */
 const GAME_MATCHES = ['http://*.fourmizzz.fr/*', 'https://*.fourmizzz.fr/*'];
+
+/**
+ * Identifiant unique du script utilisateur enregistré via `chrome.userScripts`.
+ *
+ * @type {string}
+ * @const
+ */
 const USER_SCRIPT_ID = 'outiiil-runtime';
+
+/**
+ * Clé `chrome.storage.local` stockant la version du runtime en cache.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_VERSION = 'outiiil_runtime_version';
+
+/**
+ * Clé `chrome.storage.local` stockant le code JS du runtime en cache.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_CODE = 'outiiil_runtime_code';
+
+/**
+ * Clé `chrome.storage.local` stockant le CSS du runtime en cache.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_CSS = 'outiiil_runtime_css';
+
+/**
+ * Clé `chrome.storage.local` stockant le dictionnaire d'images en data URLs.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_IMAGES = 'outiiil_cached_images';
+
+/**
+ * Clé `chrome.storage.local` stockant l'empreinte SHA-256 du runtime en cache.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_SHA256 = 'outiiil_runtime_sha256';
+
+/**
+ * Clé `chrome.storage.local` stockant une notification `blocked` en attente d'affichage par le bridge.
+ *
+ * @type {string}
+ * @const
+ */
 const STORAGE_KEY_PENDING_TOAST = 'outiiil_pending_toast';
+
+/**
+ * Période de vérification périodique des mises à jour du runtime (en ms).
+ *
+ * @type {number}
+ * @const
+ */
 const UPDATE_CHECK_INTERVAL_MS = 60000;
+
+/**
+ * Période de polling en arrière-plan des exports publics Fourmizzz (en ms).
+ *
+ * @type {number}
+ * @const
+ */
 const EXPORT_CHECK_INTERVAL_MS = 60000;
 
-// --- API Security ---
+// --- Sécurité des appels API ---
+
+/**
+ * Espaces de noms `chrome.*` de premier niveau strictement interdits au dispatch RPC.
+ *
+ * @type {Set<string>}
+ * @const
+ */
 const BLACKLISTED_TOP_LEVEL = new Set(['extension', 'i18n', 'test', 'devtools', 'debugger', 'system']);
+
+/**
+ * Chemins `chrome.*` sensibles bloqués pour empêcher toute élévation ou altération hors périmètre.
+ *
+ * @type {Set<string>}
+ * @const
+ */
 const BLACKLISTED_PATHS = new Set([
     'management', 'identity', 'certificateProvider', 'pkcs8Token',
     'vpnProvider', 'wallpaper', 'enterprise.platformKeys', 'offscreen',
     'declarativeNetRequest', 'declarativeNetRequestFeedback', 'processes'
 ]);
 
+/**
+ * Vérifie si un chemin d'API Chrome demandé via RPC appartient à la liste noire de sécurité.
+ *
+ * @param {string} path - Chemin pointé de l'API (ex. `'storage.local.get'`).
+ * @returns {boolean} `true` si l'API est interdite, sinon `false`.
+ */
 function isPathBlacklisted(path) {
     const parts = path.split('.');
     if (BLACKLISTED_TOP_LEVEL.has(parts[0])) return true;
+    // Vérifier chaque préfixe hiérarchique afin de bloquer aussi les sous-méthodes d'un chemin interdit
     for (let i = 1; i <= parts.length; i++) {
         if (BLACKLISTED_PATHS.has(parts.slice(0, i).join('.'))) return true;
     }
     return false;
 }
 
-// --- State ---
+// --- État interne du worker ---
+
+/**
+ * Indique si le script utilisateur `USER_SCRIPT_ID` est actuellement enregistré dans cette instance du worker.
+ *
+ * @type {boolean}
+ */
 let userScriptRegistered = false;
+
+/**
+ * Table des écouteurs d'événements Chrome enregistrés par le runtime via RPC, indexée par `cbId`.
+ *
+ * @type {Map<string, {tabId: (number|undefined), wrapper: Function}>}
+ */
 const registeredEvents = new Map();
+
+/**
+ * Verrou anti-réentrance empêchant deux enregistrements/téléchargements concurrents du runtime.
+ *
+ * @type {boolean}
+ */
 let registrationLock = false;
+
+/**
+ * Cache L1 en mémoire des exports publics Fourmizzz, indexé par URL de base serveur (`https://.../api/exports`).
+ *
+ * @type {Map<string, Object>}
+ */
 const exportCache = new Map();
 
+// --- Découverte de documentation et résolution d'API ---
+
+/**
+ * Découvre la liste des guides de documentation embarqués (`{file, title}`).
+ * En production, lit `dist/version.json` ; en développement, lit `bundle_sources.json` et extrait le premier H1 de chaque fichier.
+ *
+ * @async
+ * @returns {Promise<Array<{file: string, title: string}>>} Liste des entrées de documentation disponibles.
+ */
 async function discoverDocumentationFiles() {
     const docs = [];
 
-    // Mode prod : récupérer la liste basée sur version.json
+    // Mode prod : récupérer la liste pré-calculée dans dist/version.json
     if (!DEV_MODE) {
         try {
             let res = await fetch(chrome.runtime.getURL('dist/version.json'));
@@ -86,7 +282,7 @@ async function discoverDocumentationFiles() {
         return docs;
     }
 
-    // Mode dev : lire les fichiers de documentation déclarés dans bundle_sources.json
+    // Mode dev : lire les fichiers de documentation déclarés dans bundle_sources.json et extraire leur titre H1
     try {
         const sourcesRes = await fetch(chrome.runtime.getURL('bundle_sources.json'));
         let docFiles = [];
@@ -117,6 +313,12 @@ async function discoverDocumentationFiles() {
     return docs;
 }
 
+/**
+ * Résout dynamiquement un chemin pointé sur l'objet global `chrome`.
+ *
+ * @param {string} path - Chemin complet (ex. `'tabs.onUpdated'`).
+ * @returns {*} Référence résolue ou `null` si un segment est inexistant.
+ */
 function resolveChromeApiPath(path) {
     let obj = chrome;
     for (const p of path.split('.')) {
@@ -126,6 +328,12 @@ function resolveChromeApiPath(path) {
     return obj;
 }
 
+/**
+ * Retourne l'objet parent d'une méthode `chrome.*` afin de préserver son contexte `this` lors de `fn.apply(parent, args)`.
+ *
+ * @param {string} path - Chemin complet de la méthode (ex. `'storage.local.get'`).
+ * @returns {?Object} Contexte parent ou `null` si introuvable.
+ */
 function getParentContext(path) {
     const parts = path.split('.').slice(0, -1);
     let parent = chrome;
@@ -136,6 +344,12 @@ function getParentContext(path) {
     return parent;
 }
 
+/**
+ * Prépare une valeur (y compris une Promise) pour sa sérialisation JSON à travers `chrome.runtime.sendMessage`.
+ *
+ * @param {*} val - Valeur ou promesse retournée par une API Chrome.
+ * @returns {*} Valeur sérialisable (ou promesse résolue vers une valeur sérialisable).
+ */
 function wrapForSerialization(val) {
     if (val === undefined || val === null) return null;
     if (typeof val === 'function') return '[Function]';
@@ -150,6 +364,7 @@ function wrapForSerialization(val) {
     }
     try { JSON.stringify(val); return val; }
     catch {
+        // En cas de référence circulaire ou de propriété non sérialisable, copier les clés propres sûres
         const copy = {};
         for (const key of Object.keys(val)) {
             copy[key] = (typeof val[key] === 'function') ? '[Function]' : val[key];
@@ -158,8 +373,17 @@ function wrapForSerialization(val) {
     }
 }
 
-// --- Event Listener Management ---
+// --- Gestion des écouteurs d'événements ---
 
+/**
+ * Gère l'ajout, la suppression et la vérification d'écouteurs d'événements `chrome.*.on*`
+ * enregistrés à distance par le runtime via `browserAPI`.
+ *
+ * @param {string} path - Chemin complet terminé par `.addListener`, `.removeListener` ou `.hasListener`.
+ * @param {Array} args - Arguments contenant en premier élément l'identifiant `cbId` du callback côté runtime.
+ * @param {chrome.runtime.MessageSender} sender - Informations sur l'onglet émetteur.
+ * @returns {{ok: boolean, result?: *, error?: string}} Résultat de l'opération sur l'écouteur.
+ */
 function handleEventListener(path, args, sender) {
     const parts = path.split('.');
     const method = parts.pop();
@@ -174,6 +398,7 @@ function handleEventListener(path, args, sender) {
     }
 
     if (method === 'addListener') {
+        // Le wrapper relaye chaque déclenchement vers l'onglet d'origine via le bridge
         const wrapper = function (...eventArgs) {
             const reg = registeredEvents.get(cbId);
             if (!reg) return;
@@ -210,19 +435,29 @@ function handleEventListener(path, args, sender) {
     return { ok: false, error: 'Unknown event method: ' + method };
 }
 
-// --- Generic RPC Dispatcher ---
+// --- Dispatch RPC générique ---
 
+/**
+ * Exécute un appel `chrome.*` demandé par le runtime après validation de la liste noire de sécurité.
+ * Intercepte `runtime.sendMessage` pour le router vers `handleRuntimeMessage` et délègue les événements `on*`.
+ *
+ * @async
+ * @param {string} path - Chemin d'API Chrome demandé (ex. `'storage.local.get'`).
+ * @param {Array} args - Arguments de l'appel.
+ * @param {chrome.runtime.MessageSender} sender - Émetteur du message.
+ * @returns {Promise<{ok: boolean, result?: *, error?: string}>} Réponse RPC sérialisable.
+ */
 async function dispatchChromeApiCall(path, args, sender) {
     if (isPathBlacklisted(path)) {
         console.warn('[Outiiil Background] API blocked for security:', path);
         return { ok: false, error: 'API blocked for security: ' + path };
     }
 
-    // Special handling: runtime.sendMessage from the runtime (MAIN world)
-    // is an RPC call, not a real chrome.runtime.sendMessage that would loop back.
+    // Cas particulier : `runtime.sendMessage` issu du runtime (monde MAIN) est traité comme
+    // un message applicatif interne pour éviter de reboucler sur les autres composants
     if (path === 'runtime.sendMessage') {
         const runtimeMsg = args && args.length > 0 ? args[0] : {};
-        return handleRuntimeMessage(runtimeMsg, sender);
+        return handleRuntimeMessage(runtimeMsg);
     }
 
     const isEventOp = path.endsWith('.addListener') || path.endsWith('.removeListener') || path.endsWith('.hasListener');
@@ -253,21 +488,26 @@ async function dispatchChromeApiCall(path, args, sender) {
     }
 }
 
-// --- Runtime Message Handling (browserAPI.runtime.sendMessage) ---
-// When the runtime calls browserAPI.runtime.sendMessage(...), the RPC dispatcher
-// receives path 'runtime.sendMessage'. Instead of calling chrome.runtime.sendMessage
-// (which would broadcast to other extension components), we handle the message directly.
+// --- Traitement des messages du runtime (browserAPI.runtime.sendMessage) ---
+// Lorsque le runtime appelle browserAPI.runtime.sendMessage(...), le dispatcher RPC
+// reçoit le chemin `runtime.sendMessage` et le route directement ici.
 
-async function handleRuntimeMessage(message, sender) {
+/**
+ * Traite les messages applicatifs émis par le runtime via `browserAPI.runtime.sendMessage`.
+ *
+ * @async
+ * @param {Object} message - Payload contenant au minimum une propriété `type`.
+ * @returns {Promise<{ok: boolean, result?: *, error?: string}>} Réponse destinée au runtime.
+ */
+async function handleRuntimeMessage(message) {
     if (!message || typeof message !== 'object') {
         return { ok: false, error: 'Invalid message format' };
     }
 
     switch (message.type) {
         case 'RUNTIME_INFO':
-            // Return the version of the runtime actually registered (from storage),
-            // not the manifest version: the dynamic runtime can be newer than the
-            // installed extension, and consumers must see what is really loaded.
+            // Retourner la version du runtime réellement enregistrée (en stockage), pas celle
+            // du manifest : le runtime dynamique peut être plus récent que le socle installé
             console.log('[Outiiil Background] RUNTIME_INFO requested');
             try {
                 const storedVersion = await getStorage(STORAGE_KEY_VERSION);
@@ -288,10 +528,8 @@ async function handleRuntimeMessage(message, sender) {
             }
 
         case 'CHECK_UPDATE':
-            // Await the full update cycle before responding so the runtime can
-            // read the freshly cached version from storage in the same turn.
-            // If the service worker is busy (registrationLock), return the
-            // current cached version immediately instead of queuing.
+            // Attendre la fin du cycle de mise à jour afin que le runtime puisse lire la nouvelle
+            // version en stockage dès la réponse ; si un verrou est actif, renvoyer le cache courant
             try {
                 const result = await checkAndRegisterRuntime();
                 console.log('[Outiiil Background] CHECK_UPDATE result:', JSON.stringify(result));
@@ -331,7 +569,7 @@ async function handleRuntimeMessage(message, sender) {
     }
 }
 
-// --- Message Listener ---
+// --- Écouteur de messages du bridge ---
 
 /**
  * Vérifie de façon générique qu'une URL est joignable, sans ouvrir d'onglet.
@@ -340,6 +578,7 @@ async function handleRuntimeMessage(message, sender) {
  * local arrêté), et résout sinon. Fonctionne pour n'importe quelle URL http(s)
  * couverte par les `host_permissions`.
  *
+ * @async
  * @param {string} url - URL absolue à tester.
  * @param {number} [timeoutMs=4000] - Délai maximal en millisecondes.
  * @returns {Promise<boolean>} `true` si l'URL répond, `false` sinon.
@@ -359,13 +598,14 @@ async function checkUrlReachable(url, timeoutMs = 4000) {
 
 console.log('[Outiiil Background] Service worker active, listener registered. DEV_MODE=' + DEV_MODE);
 
+// Point d'entrée unique des messages envoyés par le bridge (monde ISOLATED) au service worker
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (!message || !message.type) return false;
 
     if (message.type === 'CHROME_API_CALL') {
         (async function () {
             try {
-                var response = await dispatchChromeApiCall(message.path, message.args, sender);
+                let response = await dispatchChromeApiCall(message.path, message.args, sender);
                 if (!response) {
                     console.error('[Outiiil Background] CHROME_API_CALL returned no response for', message.path);
                     response = { ok: false, error: 'No response from dispatchChromeApiCall' };
@@ -384,15 +624,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'CHECK_UPDATE') {
-        // Await the full update cycle before responding so the runtime can
-        // read the freshly cached version from storage in the same turn.
-        // If the service worker is busy (registrationLock), return the
-        // current cached version immediately instead of queuing.
+        // Attendre la fin du cycle complet avant de répondre afin que le runtime lise la version
+        // mise à jour ; si un verrou est déjà actif, renvoyer immédiatement la version en cache
         (async function () {
             try {
-                var result = await checkAndRegisterRuntime();
+                const result = await checkAndRegisterRuntime();
                 console.log('[Outiiil Background] CHECK_UPDATE result:', JSON.stringify(result));
-                var updatedVersion = (result && result.ok && result.updated)
+                const updatedVersion = (result && result.ok && result.updated)
                     ? result.version
                     : (await getStorage(STORAGE_KEY_VERSION)) || chrome.runtime.getManifest().version;
                 sendResponse({
@@ -412,9 +650,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
 
     if (message.type === 'RUNTIME_INFO') {
-        // Report the version of the runtime actually registered (from storage),
-        // not the manifest version: the dynamic runtime can be newer than the
-        // installed extension, and consumers must see what is really loaded.
+        // Retourner la version du runtime réellement enregistrée (en stockage) et non celle
+        // du manifest, car le runtime dynamique peut être plus récent que le socle installé
         (async function () {
             try {
                 const storedVersion = await getStorage(STORAGE_KEY_VERSION);
@@ -458,6 +695,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 }
 
                 const rawType = message.typeExport || message.exportType || message.export;
+                // Sans type d'export précisé, renvoyer l'index des versions disponibles sur le serveur
                 if (!rawType) {
                     const versions = await getExportVersions(baseUrl);
                     if (!versions) {
@@ -472,6 +710,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                 const versions = Array.isArray(message.versions) && message.versions.length > 0 ? message.versions : null;
                 const entrees = Array.isArray(message.entrees) ? message.entrees : null;
 
+                // Si des versions historiques précises sont demandées, les récupérer en parallèle et filtrer côté worker
                 if (versions) {
                     const resultByVersion = {};
                     const entreesSet = entrees ? new Set(entrees) : null;
@@ -499,6 +738,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
                     return;
                 }
 
+                // Filtrer via l'index O(1) lorsque le runtime ne demande qu'un sous-ensemble de joueurs/alliances
                 if (entrees) {
                     const indexMap = typeCache.indexMap || buildExportIndex(exportType, data);
                     const filtered = [];
@@ -586,6 +826,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         (async function () {
             try {
                 const file = (message.file || '').trim();
+                // Bloquer toute traversée de répertoire dans l'accès aux fichiers internes de l'extension
                 if (!file || file.indexOf('..') !== -1 || file.indexOf('//') !== -1) {
                     sendResponse({ ok: false, error: 'Invalid doc file' });
                     return;
@@ -646,8 +887,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
 });
 
-// --- Update Coordinator ---
+// --- Coordinateur de mise à jour ---
 
+/**
+ * Coordonne l'enregistrement ou la mise à jour du runtime dynamique (mode dev ou production).
+ * Protégé par `registrationLock` pour éviter les exécutions concurrentes.
+ *
+ * @async
+ * @param {boolean} [forceReRegister=false] - Force la désinscription puis réinscription du script utilisateur.
+ * @returns {Promise<Object>} Résultat de l'opération (`ok`, `version`, `updated`, `blocked`, etc.).
+ */
 async function checkAndRegisterRuntime(forceReRegister = false) {
     console.log('[Outiiil Background] checkAndRegisterRuntime called, forceReRegister=' + forceReRegister +
         ' registrationLock=' + registrationLock);
@@ -673,8 +922,16 @@ async function checkAndRegisterRuntime(forceReRegister = false) {
     }
 }
 
-// DEV_MODE: Register each source file individually via userScripts.register() `file:` entries
-// so the service worker can re-resolve them on extension reload.
+// En DEV_MODE, enregistrer chaque fichier source individuellement via `file:` dans userScripts.register()
+// afin que le service worker recharge les sources locales à chaque rafraîchissement ou reload
+/**
+ * Enregistre en mode développement chaque fichier source de `bundle_sources.json` dans `chrome.userScripts`,
+ * avec repli sur `dist/runtime.js` si `bundle_sources.json` est indisponible.
+ *
+ * @async
+ * @param {boolean} forceReRegister - Indique s'il faut forcer une réinscription complète du script.
+ * @returns {Promise<{ok: boolean, version: string, dev: boolean}>} Statut d'enregistrement dev.
+ */
 async function registerDevRuntime(forceReRegister) {
     const version = chrome.runtime.getManifest().version;
     const manifestVersion = version;
@@ -698,6 +955,7 @@ async function registerDevRuntime(forceReRegister) {
                 }
             }
         } else {
+            // Repli sur le bundle pré-compilé si bundle_sources.json est absent
             jsEntries.push({ file: 'dist/runtime.js' });
             const cssRes = await fetch(chrome.runtime.getURL('dist/runtime.css'));
             if (cssRes.ok) {
@@ -713,6 +971,14 @@ async function registerDevRuntime(forceReRegister) {
     return { ok: true, version: manifestVersion, dev: true };
 }
 
+/**
+ * Effectue un `fetch` sans cache avec journalisation détaillée en cas d'échec réseau.
+ *
+ * @async
+ * @param {string} url - URL à télécharger.
+ * @param {string} label - Libellé descriptif utilisé dans les logs d'erreur.
+ * @returns {Promise<Response>} Réponse HTTP brute.
+ */
 async function fetchWithDiag(url, label) {
     try {
         const res = await fetch(url, { cache: 'no-store' });
@@ -724,7 +990,18 @@ async function fetchWithDiag(url, label) {
     }
 }
 
-// --- Tab notification (update status pushed to all content-script bridges) ---
+// --- Notification des onglets (statut de mise à jour poussé aux bridges) ---
+
+/**
+ * Diffuse un changement de statut de mise à jour à tous les onglets ouverts hébergeant le bridge.
+ * Persiste également les notifications `blocked` dans `chrome.storage.local` pour relecture différée
+ * si un onglet n'avait pas encore injecté le bridge au moment de la détection.
+ *
+ * @async
+ * @param {string} status - Statut de mise à jour (`'in_progress'`, `'success'`, `'error'`, `'blocked'`).
+ * @param {Object} [payload] - Données associées (`version`, `error`, `rollbackDetected`).
+ * @returns {Promise<void>}
+ */
 async function notifyTabs(status, payload) {
     if (!chrome.tabs || !chrome.tabs.query || !chrome.tabs.sendMessage) return;
     const message = { action: 'OUTIIIL_UPDATE_STATUS', status: status };
@@ -732,11 +1009,11 @@ async function notifyTabs(status, payload) {
     if (payload && payload.error !== undefined) message.error = payload.error;
     if (payload && payload.rollbackDetected !== undefined) message.rollbackDetected = payload.rollbackDetected;
 
-    // Persist blocked notifications so they can be replayed when the bridge loads
-    // (e.g. when the extension was just re-enabled and tabs haven't reloaded yet)
+    // Persister les notifications `blocked` pour les rejouer au chargement du bridge
+    // (ex. lorsque l'extension vient d'être réactivée et que les onglets n'ont pas encore rechargé)
     if (status === 'blocked' && payload && payload.version !== undefined) {
         try {
-            await chrome.storage.local.set({ STORAGE_KEY_PENDING_TOAST: message });
+            await chrome.storage.local.set({ [STORAGE_KEY_PENDING_TOAST]: message });
         } catch (e) {
             console.warn('[Outiiil Background] Failed to store pending toast:', e);
         }
@@ -748,7 +1025,7 @@ async function notifyTabs(status, payload) {
             try {
                 await chrome.tabs.sendMessage(tab.id, message);
             } catch (e) {
-                // Tab has no bridge (non-matched page) - ignore.
+                // Onglet sans bridge (page hors périmètre Fourmizzz) — ignorer silencieusement
             }
         }
     } catch (e) {
@@ -756,7 +1033,15 @@ async function notifyTabs(status, payload) {
     }
 }
 
-// PROD_MODE: Check version.json, download runtime, verify hash, register
+// En mode production : vérifier version.json, télécharger le runtime, contrôler l'empreinte et enregistrer
+/**
+ * Vérifie `version.json` en production, contrôle la compatibilité `socle_hash`
+ * (avec recherche d'un commit antérieur compatible si besoin), télécharge le runtime,
+ * vérifie l'empreinte SHA-256 globale de `dist/`, met en cache et enregistre le userScript.
+ *
+ * @async
+ * @returns {Promise<Object>} Résultat de la vérification/mise à jour du runtime.
+ */
 async function checkAndDownloadRuntime() {
     const storedVersion = await getStorage(STORAGE_KEY_VERSION) || '0.0.0';
     const storedSha256 = await getStorage(STORAGE_KEY_SHA256);
@@ -785,14 +1070,11 @@ async function checkAndDownloadRuntime() {
         let blocked = false;
         let socleOutdated = false;
         let latestRemoteVersion = remoteVersion;
-        let latestRemoteInfo = remoteInfo;
 
-        // --- Socle hash check ---
-        // If the remote socle_hash differs from the locally installed SOCLE_HASH,
-        // the extension's bootstrapper has changed and the new runtime may rely on
-        // background/bridge APIs that don't exist in the old socle.
-        // Still, search for the latest compatible commit on the deployed branch so the runtime can run.
-        // Note: SOCLE_HASH may be null/empty in dev source — still detect mismatch so blocking works.
+        // --- Vérification du hash du socle ---
+        // Si le socle_hash distant diffère du SOCLE_HASH local, le socle a évolué et le
+        // dernier runtime peut dépendre d'API absentes. On cherche alors le dernier commit
+        // compatible sur la branche déployée afin de maintenir le fonctionnement en attendant la maj du socle.
         if (remoteInfo.socle_hash && remoteInfo.socle_hash !== SOCLE_HASH) {
             console.warn('[Outiiil Background] Socle mismatch: remote=' + remoteInfo.socle_hash +
                 ' local=' + (SOCLE_HASH || '(none)') + ' (remoteVersion=' + remoteVersion + '). Searching for compatible commit...');
@@ -801,7 +1083,6 @@ async function checkAndDownloadRuntime() {
             if (compatibleCommit) {
                 console.log('[Outiiil Background] Found compatible commit: ' + compatibleCommit.sha +
                     ' (version ' + compatibleCommit.info.version + ')');
-                latestRemoteInfo = remoteInfo;
                 latestRemoteVersion = remoteVersion;
                 remoteInfo = compatibleCommit.info;
                 remoteVersion = compatibleCommit.info.version;
@@ -815,11 +1096,8 @@ async function checkAndDownloadRuntime() {
         }
 
         if (blocked) {
-            // No compatible runtime found. The socle (bootstrap) has changed and
-            // no version on the release branch matches the installed socle hash.
-            // This happens on rollback when the compatible commit was removed, or
-            // on a socle upgrade where no older compatible version is available.
-            // Block the runtime entirely and require the user to reinstall the socle.
+            // Aucun runtime compatible trouvé (rollback ou montée de socle sans version antérieure compatible) :
+            // bloquer l'exécution et demander la réinstallation du socle
             const rollbackDetected = remoteVersion !== storedVersion;
             if (rollbackDetected) {
                 console.warn('[Outiiil Background] ROLLBACK detected: remote version ' + remoteVersion +
@@ -830,8 +1108,7 @@ async function checkAndDownloadRuntime() {
                     '. Not downloading incompatible runtime v' + remoteVersion + '.');
             }
 
-            // Unregister the user script so the old/incompatible runtime does not
-            // continue executing on page loads.
+            // Désinscrire le userScript pour éviter qu'un ancien runtime incompatible continue à tourner
             if (userScriptRegistered) {
                 try {
                     await chrome.userScripts.unregister({ ids: [USER_SCRIPT_ID] });
@@ -852,6 +1129,7 @@ async function checkAndDownloadRuntime() {
             };
         }
 
+        // Si version et empreinte SHA-256 correspondent déjà au cache local, éviter un téléchargement inutile
         if (remoteVersion === storedVersion && (!remoteInfo.sha256 || storedSha256 === remoteInfo.sha256)) {
             if (!userScriptRegistered) {
                 const storedCode = await getStorage(STORAGE_KEY_CODE);
@@ -876,6 +1154,7 @@ async function checkAndDownloadRuntime() {
         const cssFile = remoteInfo.css || 'runtime.css';
         const imageFiles = Array.isArray(remoteInfo.images) ? remoteInfo.images : [];
 
+        // Télécharger en parallèle le JS, le CSS et toutes les images pour vérifier l'empreinte globale de dist/
         const fetchPromises = [
             fetchWithDiag(remoteBaseUrl + runtimeFile + '?_t=' + Date.now(), 'runtime.js'),
             fetchWithDiag(remoteBaseUrl + cssFile + '?_t=' + Date.now(), 'runtime.css'),
@@ -898,7 +1177,7 @@ async function checkAndDownloadRuntime() {
             cssCode = new TextDecoder().decode(cssBuffer);
         }
 
-        // Rebuild the dist hash from remote files in a stable order
+        // Reconstruire l'empreinte globale SHA-256 de dist/ à l'identique de build_bundle.py (ordre lexicographique des chemins)
         const remoteBlobs = new Map();
         remoteBlobs.set(runtimeFile, new Uint8Array(runtimeBuffer));
         if (cssRes.ok) remoteBlobs.set(cssFile, new Uint8Array(cssBuffer));
@@ -927,7 +1206,7 @@ async function checkAndDownloadRuntime() {
         }
         const computedHash = await sha256(combined);
 
-        // Verify SHA-256
+        // Vérifier l'intégrité SHA-256 avant de persister ou d'exécuter le runtime téléchargé
         if (remoteInfo.sha256) {
             if (computedHash !== remoteInfo.sha256) {
                 const msg = 'SHA-256 verification failed: expected ' + remoteInfo.sha256 + ', got ' + computedHash + ' (version=' + remoteVersion + ', bytes=' + combined.length + ')';
@@ -944,12 +1223,12 @@ async function checkAndDownloadRuntime() {
             console.log('[Outiiil Background] SHA-256 verified for v' + remoteVersion);
         }
 
-        // Download images if listed
+        // Mettre les images en cache dans chrome.storage.local pour exposition en Blob URLs par runtime_init.js
         if (Array.isArray(remoteInfo.images) && remoteInfo.images.length > 0) {
             await downloadImages(remoteInfo.images, remoteVersion, remoteBaseUrl);
         }
 
-        // Persist code and version
+        // Persister le nouveau runtime et ses métadonnées en stockage local
         await chrome.storage.local.set({
             [STORAGE_KEY_CODE]: runtimeCode,
             [STORAGE_KEY_CSS]: cssCode,
@@ -979,10 +1258,16 @@ async function checkAndDownloadRuntime() {
     }
 }
 
+/**
+ * Demande la permission optionnelle `userScripts` si l'API n'est pas encore accessible (notamment sous Firefox).
+ *
+ * @async
+ * @returns {Promise<boolean>} `true` si l'API `chrome.userScripts` est utilisable, sinon `false`.
+ */
 async function requestUserScriptsPermission() {
     if (chrome.userScripts) return true;
 
-    // Firefox requires optional permission for userScripts
+    // Firefox exige une demande explicite pour la permission optionnelle userScripts
     try {
         if (chrome.permissions && chrome.permissions.request) {
             const granted = await chrome.permissions.request({ permissions: ['userScripts'] });
@@ -994,6 +1279,16 @@ async function requestUserScriptsPermission() {
     return false;
 }
 
+/**
+ * Enregistre ou met à jour le userScript en monde `MAIN` contenant le runtime et son CSS inliné.
+ *
+ * @async
+ * @param {(string|Array<{file: string}>)} jsCode - Code JS concaténé (prod) ou liste d'entrées `{file}` (dev).
+ * @param {string} cssCode - Feuille de style CSS à injecter via une balise `<style>` en début d'exécution.
+ * @param {string} version - Numéro de version associé (pour la journalisation).
+ * @param {boolean} [forceReRegister=false] - Force la désinscription préalable avant réinscription.
+ * @returns {Promise<boolean>} `true` si l'enregistrement ou la mise à jour a réussi.
+ */
 async function registerOrUpdateUserScript(jsCode, cssCode, version, forceReRegister = false) {
     if (!chrome.userScripts) {
         console.warn('[Outiiil Background] chrome.userScripts not available, requesting permission...');
@@ -1004,8 +1299,7 @@ async function registerOrUpdateUserScript(jsCode, cssCode, version, forceReRegis
         }
     }
 
-    // userScripts.register() does not support CSS - inject CSS via the runtime code
-    // The runtime code creates a <style> tag to apply the CSS in MAIN world
+    // userScripts.register() ne prend pas en charge le CSS : on l'injecte via une balise <style> en monde MAIN
     let jsEntries;
     if (Array.isArray(jsCode)) {
         jsEntries = jsCode.slice();
@@ -1030,7 +1324,7 @@ async function registerOrUpdateUserScript(jsCode, cssCode, version, forceReRegis
 
     try {
         if (forceReRegister) {
-            // Force re-registration: unregister first, then register fresh
+            // Réinscription forcée : désinscrire d'abord pour repartir d'un état propre
             try { await chrome.userScripts.unregister({ ids: [USER_SCRIPT_ID] }); } catch (e) { }
             userScriptRegistered = false;
             await chrome.userScripts.register([scriptDef]);
@@ -1047,7 +1341,7 @@ async function registerOrUpdateUserScript(jsCode, cssCode, version, forceReRegis
         return true;
     } catch (error) {
         console.error('[Outiiil Background] Failed to register/update user script:', error);
-        // Fallback: try to unregister and re-register
+        // Repli en cas d'échec de mise à jour : désinscrire puis réinscrire complètement
         try {
             await chrome.userScripts.unregister({ ids: [USER_SCRIPT_ID] });
             await chrome.userScripts.register([scriptDef]);
@@ -1061,6 +1355,12 @@ async function registerOrUpdateUserScript(jsCode, cssCode, version, forceReRegis
     }
 }
 
+/**
+ * Vérifie si le script utilisateur `USER_SCRIPT_ID` est déjà enregistré auprès du navigateur.
+ *
+ * @async
+ * @returns {Promise<boolean>} `true` s'il est enregistré, sinon `false`.
+ */
 async function isUserScriptRegistered() {
     try {
         const scripts = await chrome.userScripts.getScripts();
@@ -1070,20 +1370,34 @@ async function isUserScriptRegistered() {
     }
 }
 
-// --- Compatible Commit Fallback ---
+// --- Repli sur un commit compatible ---
 
+/**
+ * Déduit le propriétaire et le nom du dépôt GitHub déployé à partir de `BASE_UPDATE_URL` (GitHub Pages),
+ * avec repli sur `GITHUB_OWNER` et `GITHUB_REPO`.
+ *
+ * @returns {{owner: string, repo: string}} Identifiants du dépôt GitHub cible.
+ */
 function getDeployedRepoInfo() {
     try {
-        var m = BASE_UPDATE_URL.match(/^https?:\/\/([^.]+)\.github\.io\/([^/]+)\//);
+        const m = BASE_UPDATE_URL.match(/^https?:\/\/([^.]+)\.github\.io\/([^/]+)\//);
         if (m) {
             return { owner: m[1], repo: m[2] };
         }
     } catch (e) {
-        // fall back to defaults
+        // Repli sur les constantes statiques si BASE_UPDATE_URL n'est pas une URL github.io standard
     }
     return { owner: GITHUB_OWNER, repo: GITHUB_REPO };
 }
 
+/**
+ * Parcourt l'historique des commits de la branche déployée (`DEPLOYED_BRANCH`) afin de trouver
+ * la version la plus récente du runtime dont `socle_hash` correspond encore au socle installé.
+ *
+ * @async
+ * @param {?string} targetSocleHash - Empreinte `SOCLE_HASH` du socle installé localement.
+ * @returns {Promise<?{sha: string, info: Object}>} Commit et `version.json` compatibles, ou `null`.
+ */
 async function findCompatibleCommit(targetSocleHash) {
     try {
         const { owner, repo } = getDeployedRepoInfo();
@@ -1111,10 +1425,11 @@ async function findCompatibleCommit(targetSocleHash) {
                         }
                     }
                 } catch (e) {
-                    // Ignore and check next commit
+                    // Ignorer les commits sans dist/version.json valide et poursuivre la recherche
                 }
             }
 
+            // Suivre la pagination GitHub via l'en-tête Link rel="next"
             const linkHeader = res.headers.get('Link');
             commitsUrl = linkHeader && linkHeader.includes('rel="next"')
                 ? linkHeader.match(/<([^>]+)>;\s*rel="next"/)?.[1]
@@ -1126,15 +1441,22 @@ async function findCompatibleCommit(targetSocleHash) {
     return null;
 }
 
+/**
+ * Détermine l'URL de téléchargement directe de la dernière archive zip du socle depuis GitHub Releases.
+ *
+ * @async
+ * @param {string} [versionHint] - Indice de version de repli si l'API GitHub Releases échoue.
+ * @returns {Promise<string>} URL de téléchargement de l'archive zip (ou page des releases en dernier recours).
+ */
 async function getLatestSocleDownloadUrl(versionHint) {
-    var hint = versionHint || '';
-    var { owner, repo } = getDeployedRepoInfo();
+    const hint = versionHint || '';
+    const { owner, repo } = getDeployedRepoInfo();
     try {
-        var apiUrl = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
-        var res = await fetch(apiUrl, { headers: { 'Accept': 'application/vnd.github.v3+json' } });
+        const apiUrl = `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
+        const res = await fetch(apiUrl, { headers: { 'Accept': 'application/vnd.github.v3+json' } });
         if (res.ok) {
-            var data = await res.json();
-            var tag = data.tag_name;
+            const data = await res.json();
+            const tag = data.tag_name;
             if (tag) {
                 return 'https://github.com/' + GITHUB_OWNER + '/' + GITHUB_REPO +
                     '/releases/download/' + tag + '/' + GITHUB_ZIP_PREFIX + tag + '.zip';
@@ -1150,8 +1472,18 @@ async function getLatestSocleDownloadUrl(versionHint) {
     return GITHUB_RELEASES_URL;
 }
 
-// --- Image Download ---
+// --- Téléchargement et mise en cache des images ---
 
+/**
+ * Télécharge les images listées dans `version.json`, les encode en data URLs et les fusionne
+ * dans `chrome.storage.local` sous `STORAGE_KEY_IMAGES`.
+ *
+ * @async
+ * @param {string[]} imageList - Chemins relatifs des images dans `dist/`.
+ * @param {string} version - Version du runtime associée (pour les logs).
+ * @param {string} [baseUrl=BASE_UPDATE_URL] - URL de base `dist/` depuis laquelle télécharger les images.
+ * @returns {Promise<void>}
+ */
 async function downloadImages(imageList, version, baseUrl = BASE_UPDATE_URL) {
     try {
         const dataUrls = {};
@@ -1189,8 +1521,14 @@ async function downloadImages(imageList, version, baseUrl = BASE_UPDATE_URL) {
     }
 }
 
-// --- Utilities ---
+// --- Utilitaires ---
 
+/**
+ * Lit une clé unique depuis `chrome.storage.local` sans rejeter en cas d'erreur.
+ *
+ * @param {string} key - Clé de stockage à récupérer.
+ * @returns {Promise<*>} Valeur stockée ou `null` si absente ou en cas d'erreur.
+ */
 function getStorage(key) {
     return new Promise((resolve) => {
         try {
@@ -1210,6 +1548,13 @@ function getStorage(key) {
     });
 }
 
+/**
+ * Compare deux numéros de version sémantiques séparés par des points.
+ *
+ * @param {string} v1 - Première version.
+ * @param {string} v2 - Seconde version.
+ * @returns {number} `1` si `v1 > v2`, `-1` si `v1 < v2`, `0` en cas d'égalité ou d'argument manquant.
+ */
 function compareVersions(v1, v2) {
     if (!v1 || !v2) return 0;
     const parts1 = String(v1).split('.').map(n => parseInt(n, 10) || 0);
@@ -1224,19 +1569,57 @@ function compareVersions(v1, v2) {
     return 0;
 }
 
+/**
+ * Calcule le condensat SHA-256 hexadécimal d'un tampon binaire via Web Crypto API.
+ *
+ * @async
+ * @param {BufferSource} bytes - Données binaires à hacher.
+ * @returns {Promise<string>} Empreinte hexadécimale en minuscules (64 caractères).
+ */
 async function sha256(bytes) {
     const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
     const hashArray = Array.from(new Uint8Array(hashBuffer));
     return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// --- Public Exports Cache & Polling ---
+// --- Cache et polling des exports publics ---
 
+/**
+ * Nom de la base IndexedDB servant de cache L2 persistant pour les exports publics Fourmizzz.
+ *
+ * @type {string}
+ * @const
+ */
 const EXPORT_DB_NAME = 'outiiil_exports_db';
+
+/**
+ * Version de schéma de la base IndexedDB des exports publics.
+ *
+ * @type {number}
+ * @const
+ */
 const EXPORT_DB_VERSION = 1;
+
+/**
+ * Nom de l'objectStore IndexedDB contenant les exports publics mis en cache.
+ *
+ * @type {string}
+ * @const
+ */
 const EXPORT_DB_STORE = 'exports';
+
+/**
+ * Promesse singleton d'ouverture de la base IndexedDB des exports (`null` si non encore ouverte ou en échec).
+ *
+ * @type {?Promise<?IDBDatabase>}
+ */
 let exportDbPromise = null;
 
+/**
+ * Ouvre (ou réutilise) la connexion IndexedDB dédiée au cache L2 des exports publics Fourmizzz.
+ *
+ * @returns {Promise<?IDBDatabase>} Instance `IDBDatabase` ou `null` si IndexedDB est indisponible.
+ */
 function openExportDb() {
     if (exportDbPromise) {
         return exportDbPromise;
@@ -1269,6 +1652,14 @@ function openExportDb() {
     return exportDbPromise;
 }
 
+/**
+ * Lit un export public (`players` ou `alliances`) depuis le cache L2 IndexedDB pour un serveur donné.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur Fourmizzz.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @returns {Promise<?Object>} Enregistrement stocké `{key, baseUrl, type, version, data, updatedAt}` ou `null`.
+ */
 async function loadExportFromDb(baseUrl, type) {
     const db = await openExportDb();
     if (!db) return null;
@@ -1290,6 +1681,16 @@ async function loadExportFromDb(baseUrl, type) {
     });
 }
 
+/**
+ * Enregistre un export public dans le cache L2 IndexedDB pour survivre au redémarrage du service worker.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur Fourmizzz.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @param {?string} version - Identifiant de version associé à cet export.
+ * @param {Array<Object>} data - Tableau d'entrées de l'export.
+ * @returns {Promise<void>}
+ */
 async function saveExportToDb(baseUrl, type, version, data) {
     const db = await openExportDb();
     if (!db) return;
@@ -1318,6 +1719,13 @@ async function saveExportToDb(baseUrl, type, version, data) {
     });
 }
 
+/**
+ * Détermine l'URL de base `/api/exports` du serveur Fourmizzz à partir d'une URL explicite ou de l'onglet émetteur.
+ *
+ * @param {chrome.runtime.MessageSender} sender - Contexte émetteur du message.
+ * @param {?string} [explicitBaseUrl] - URL explicite optionnelle fournie par l'appelant.
+ * @returns {?string} URL normalisée sans slash final, ou `null` si indéterminable.
+ */
 function getExportBaseUrlFromSender(sender, explicitBaseUrl) {
     if (explicitBaseUrl && typeof explicitBaseUrl === 'string') {
         return explicitBaseUrl.replace(/\/+$/, '');
@@ -1333,6 +1741,14 @@ function getExportBaseUrlFromSender(sender, explicitBaseUrl) {
     return null;
 }
 
+/**
+ * Construit un index `Map` en O(n) sur un export public (`pseudo` pour `players`, `tag` pour `alliances`)
+ * afin d'accélérer les recherches filtrées de `GET_EXPORT`.
+ *
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @param {Array<Object>} data - Données brutes de l'export.
+ * @returns {Map<string, Object>} Index associant chaque clé à son entrée.
+ */
 function buildExportIndex(type, data) {
     const map = new Map();
     if (!Array.isArray(data)) return map;
@@ -1345,6 +1761,12 @@ function buildExportIndex(type, data) {
     return map;
 }
 
+/**
+ * Récupère ou initialise l'entrée de cache L1 pour une URL de serveur d'exports donnée.
+ *
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @returns {Object} Structure de cache L1 contenant les états `players`, `alliances` et `checkPromise`.
+ */
 function getOrCreateServerExportCache(baseUrl) {
     let entry = exportCache.get(baseUrl);
     if (!entry) {
@@ -1358,6 +1780,15 @@ function getOrCreateServerExportCache(baseUrl) {
     return entry;
 }
 
+/**
+ * Restaure en mémoire (cache L1) un export précédemment persisté dans IndexedDB (cache L2),
+ * en dédupliquant les appels concurrents via `typeCache.hydratePromise`.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @returns {Promise<?Array<Object>>} Tableau restauré depuis IndexedDB ou `null`.
+ */
 async function hydrateTypeCacheFromDb(baseUrl, type) {
     const serverCache = getOrCreateServerExportCache(baseUrl);
     const typeCache = serverCache[type];
@@ -1384,6 +1815,14 @@ async function hydrateTypeCacheFromDb(baseUrl, type) {
     return await typeCache.hydratePromise;
 }
 
+/**
+ * Télécharge et parse un endpoint JSON d'export avec gestion d'expiration par `AbortController`.
+ *
+ * @async
+ * @param {string} url - URL complète de l'endpoint d'export.
+ * @param {number} timeoutMs - Délai maximal d'attente en millisecondes.
+ * @returns {Promise<{ok: boolean, status: number, data: *}>} Résultat HTTP et JSON parsé.
+ */
 async function fetchExportJson(url, timeoutMs) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -1399,9 +1838,20 @@ async function fetchExportJson(url, timeoutMs) {
     }
 }
 
+/**
+ * Télécharge le dernier export `players` ou `alliances` d'un serveur, met à jour le cache L1,
+ * reconstruit l'index O(1) et sauvegarde en arrière-plan dans IndexedDB.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @param {?string} expectedVersion - Version annoncée par l'index `/api/exports/`.
+ * @returns {Promise<?Array<Object>>} Données mises à jour ou données précédentes en cas d'erreur.
+ */
 async function fetchExportType(baseUrl, type, expectedVersion) {
     const serverCache = getOrCreateServerExportCache(baseUrl);
     const typeCache = serverCache[type];
+    // Dédupliquer les téléchargements simultanés pour un même serveur et un même type
     if (typeCache.promise) {
         return await typeCache.promise;
     }
@@ -1433,6 +1883,14 @@ async function fetchExportType(baseUrl, type, expectedVersion) {
     return await typeCache.promise;
 }
 
+/**
+ * Vérifie les dernières versions disponibles sur `/api/exports/` et ne retélécharge
+ * que les exports (`players`, `alliances`) dont la version diffère du cache courant.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @returns {Promise<void>}
+ */
 async function checkAndUpdateExports(baseUrl) {
     const serverCache = getOrCreateServerExportCache(baseUrl);
     if (serverCache.checkPromise) {
@@ -1441,6 +1899,7 @@ async function checkAndUpdateExports(baseUrl) {
 
     serverCache.checkPromise = (async () => {
         try {
+            // Hydrater d'abord depuis IndexedDB pour disposer des numéros de version déjà en cache
             await Promise.all([
                 hydrateTypeCacheFromDb(baseUrl, 'players'),
                 hydrateTypeCacheFromDb(baseUrl, 'alliances')
@@ -1475,6 +1934,15 @@ async function checkAndUpdateExports(baseUrl) {
     return await serverCache.checkPromise;
 }
 
+/**
+ * Retourne le dernier export public disponible pour un serveur en privilégiant le cache L1,
+ * puis le cache L2 IndexedDB (avec rafraîchissement asynchrone en arrière-plan), puis le réseau.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @returns {Promise<?Array<Object>>} Tableau d'entrées de l'export ou `null` en cas d'échec.
+ */
 async function getLatestExport(baseUrl, type) {
     const serverCache = getOrCreateServerExportCache(baseUrl);
     const typeCache = serverCache[type];
@@ -1507,6 +1975,15 @@ async function getLatestExport(baseUrl, type) {
     return data;
 }
 
+/**
+ * Télécharge une version datée précise d'un export public Fourmizzz sans altérer le cache du dernier export.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @param {string} type - Type d'export (`'players'` ou `'alliances'`).
+ * @param {string} version - Identifiant de version datée (ex. `'2026-01-15'`).
+ * @returns {Promise<?Array<Object>>} Données de la version demandée ou `null` si indisponible.
+ */
 async function getSpecificExportVersion(baseUrl, type, version) {
     if (!version || typeof version !== 'string') {
         return null;
@@ -1524,6 +2001,13 @@ async function getSpecificExportVersion(baseUrl, type, version) {
     }
 }
 
+/**
+ * Récupère la liste des versions d'exports publics disponibles sur un serveur Fourmizzz.
+ *
+ * @async
+ * @param {string} baseUrl - URL de base `/api/exports` du serveur.
+ * @returns {Promise<?Object>} Objet `{players: string[], alliances: string[]}` ou `null` en cas d'erreur.
+ */
 async function getExportVersions(baseUrl) {
     try {
         const res = await fetchExportJson(`${baseUrl}/`, 10000);
@@ -1537,6 +2021,13 @@ async function getExportVersions(baseUrl) {
     }
 }
 
+/**
+ * Inspecte les onglets Fourmizzz ouverts et déclenche la vérification/mise à jour des exports
+ * pour chacun des serveurs actifs détectés.
+ *
+ * @async
+ * @returns {Promise<void>}
+ */
 async function pollActiveServerExports() {
     try {
         const tabs = await chrome.tabs.query({ url: GAME_MATCHES });
@@ -1558,20 +2049,22 @@ async function pollActiveServerExports() {
     }
 }
 
-// --- Lifecycle ---
+// --- Cycle de vie du Service Worker ---
 
+// Réinscrire de force le userScript lors de l'installation ou de la mise à jour du socle
 chrome.runtime.onInstalled.addListener(() => {
     console.log('[Outiiil Background] Extension installed/updated');
     checkAndRegisterRuntime(true);
 });
 
+// Vérifier et enregistrer le runtime dès le démarrage du navigateur
 chrome.runtime.onStartup.addListener(() => {
     console.log('[Outiiil Background] Service worker started');
     checkAndRegisterRuntime();
 });
 
+// En DEV_MODE, réinscrire les sources locales à chaque rechargement d'onglet Fourmizzz
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-    // Force re-registration when navigating to fourmizzz.fr in DEV_MODE
     if (DEV_MODE && changeInfo.status === 'loading' && tab.url && tab.url.includes('fourmizzz.fr')) {
         if (!registrationLock) {
             checkAndRegisterRuntime(true);
@@ -1579,9 +2072,27 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     }
 });
 
+/**
+ * Nom de l'alarme périodique vérifiant les mises à jour du runtime en production.
+ *
+ * @type {string}
+ * @const
+ */
 const ALARM_CHECK_UPDATE = 'outiiil-check-update';
+
+/**
+ * Nom de l'alarme périodique rafraîchissant les exports publics des serveurs Fourmizzz ouverts.
+ *
+ * @type {string}
+ * @const
+ */
 const ALARM_POLL_EXPORTS = 'outiiil-poll-exports';
 
+/**
+ * Crée les alarmes périodiques MV3 de mise à jour runtime et de polling des exports si elles n'existent pas encore.
+ *
+ * @returns {void}
+ */
 function ensureAlarms() {
     if (!chrome.alarms) return;
     chrome.alarms.get(ALARM_CHECK_UPDATE, (alarm) => {
@@ -1600,6 +2111,7 @@ function ensureAlarms() {
     });
 }
 
+// Planifier les vérifications périodiques via chrome.alarms (remplace setInterval en MV3)
 if (chrome.alarms) {
     chrome.alarms.onAlarm.addListener((alarm) => {
         if (alarm.name === ALARM_CHECK_UPDATE) {
@@ -1613,6 +2125,6 @@ if (chrome.alarms) {
     ensureAlarms();
 }
 
-// Initial registration
+// Enregistrement initial au réveil du service worker
 checkAndRegisterRuntime();
 pollActiveServerExports();

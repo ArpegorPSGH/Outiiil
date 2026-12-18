@@ -1,18 +1,31 @@
 /*
  * Messagerie.js
- * Hraesvelg
+ * Page d'extension pour /messagerie.php (coloration, analyse des rapports de combat/chasse et outils BBCode).
  **********************************************************************/
 
 /**
-* Classe de fonction pour la page /messagerie.php.
-*
-* @class Messagerie
-* @constructor
-*/
+ * Classe de page pour `/messagerie.php`.
+ * Colore les titres de messages, ajoute les outils BBCode/smileys pour les comptes sans Compte+,
+ * et analyse à la volée les rapports de combat et de chasse ouverts via Ajax.
+ *
+ * @class Messagerie
+ * @extends Page
+ */
 Utils.register(class Messagerie extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {string}
+     */
     static URIs = "/messagerie.php";
 
-
+    /**
+     * Liste unifiée des fonctionnalités exécutées sur la page Messagerie.
+     *
+     * @static
+     * @type {Array<Function|typeof FonctionnaliteAlliance>}
+     */
     static FONCTIONNALITES = [
         this.prototype.plus,
         this.prototype.couleurMessage,
@@ -20,89 +33,97 @@ Utils.register(class Messagerie extends Page {
         ColorerMessage
     ];
 
-    constructor() {
-        super();
-        /**
-        * Liste des messages analysés.
-        */
-        this._messagesOuvert = {};
-    }
     /**
+    * Cache des rapports de chasse analysés (indexé par identifiant de message)
+    * et des bilans agrégés (indexé par `"conv_<id>"`).
     *
+    * @protected
+    * @type {Object<string, Chasse>}
     */
+    _messagesOuvert = {};
+
+    /**
+     * Installe un MutationObserver sur `#corps_messagerie` pour détecter les conversations
+     * et messages injectés dynamiquement, lancer leur analyse et recolorer la liste.
+     *
+     * @returns {Messagerie} Instance courante pour le chaînage.
+     */
     analyseMessage() {
-        // MutationObserver pour surveiller les changements dans #corps_messagerie
+        // MutationObserver surveillant l'ouverture des conversations et le rafraîchissement de la liste
         const observer = new MutationObserver((mutations) => {
-            // On utilise setTimeout(..., 0) pour laisser le temps aux scripts natifs de Fourmizzz 
-            // de terminer leur exécution (notamment le calcul du défilement/scroll)
+            // setTimeout(..., 0) laisse aux scripts natifs de Fourmizzz le temps de terminer
+            // leur exécution (notamment le calcul du défilement/scroll)
             setTimeout(async () => {
                 for (const mutation of mutations) {
                     for (const node of mutation.addedNodes) {
-                        if (node.nodeType === Node.ELEMENT_NODE) {
-                            const element = $j(node);
-                            // Si on ouvre le message pour la première fois
-                            if (element.hasClass("contenu_conversation")) {
-                                // correction pour chrome
-                                element.find(".message").removeAttr("colspan");
+                        if (node.nodeType !== Node.ELEMENT_NODE) continue;
 
-                                // On cherche l'en-tête de la conversation pour récupérer l'ID
-                                const header = element.prevAll("[id^='conversation_']:first");
-                                if (!header.length) continue;
-                                const convId = header.attr("id").split("_")[1];
+                        const element = $j(node);
 
-                                const titreMess = header.find(".td_objet").text();
-                                // Si on est sur des rapports des chasses
-                                if (titreMess.includes("chasseuses ont conquis")) {
-                                    const messages = element.find(".message");
-                                    for (const elt of messages.get()) {
-                                        await this.#analyseChasse(convId, $j(elt).parent().attr("id"), $j(elt).text());
-                                    }
-                                    if (messages.length > 1) {
+                        // Cas 1 : ouverture complète d'une conversation
+                        if (element.hasClass("contenu_conversation")) {
+                            // Correction d'affichage spécifique à Chrome
+                            element.find(".message").removeAttr("colspan");
+
+                            // Récupération de l'en-tête de la conversation pour connaître son ID et son titre
+                            const header = element.prevAll("[id^='conversation_']:first");
+                            if (!header.length) continue;
+                            const convId = header.attr("id").split("_")[1];
+                            const titreMess = header.find(".td_objet").text();
+
+                            // Analyse des rapports de chasse et calcul du bilan si plusieurs rapports
+                            if (titreMess.includes("chasseuses ont conquis")) {
+                                const messages = element.find(".message");
+                                for (const elt of messages.get()) {
+                                    await this.#analyseChasse(convId, $j(elt).parent().attr("id"), $j(elt).text());
+                                }
+                                if (messages.length > 1) {
+                                    await this.#analyseChasses(convId);
+                                }
+                                // Analyse des rapports de combat et ajout du menu de copie BBCode
+                            } else if (
+                                titreMess.includes("Attaque réussie") ||
+                                titreMess.includes("Attaque échouée") ||
+                                titreMess.includes("Invasion") ||
+                                titreMess.includes("Rebellion")
+                            ) {
+                                const combatMessages = element.find(".message");
+                                for (const elt of combatMessages.get()) {
+                                    await this.#analyseCombat($j(elt).parent().attr("id"), $j(elt).prev().text(), $j(elt).text());
+                                }
+                                this.#optionMessage(combatMessages.first().parent().attr("id"));
+                            }
+
+                            // Ajout des outils BBCode/smileys sur le formulaire de réponse sans Compte+
+                            if (element.find("div[id^='champ_bbcode_']").length && !Utils.comptePlus) {
+                                this.plus(element.find("div[id^='champ_bbcode_']").attr("id").match(/\d+$/));
+                            }
+                            // Cas 2 : chargement d'un message supplémentaire dans une conversation déjà ouverte
+                        } else if (element.attr("id") && element.attr("id").includes("message_")) {
+                            const container = element.closest(".contenu_conversation");
+                            if (container.length) {
+                                const header = container.prevAll("[id^='conversation_']:first");
+                                if (header.length) {
+                                    const titreChasse = header.find(".td_objet").text();
+                                    if (titreChasse.includes("chasseuses ont conquis")) {
+                                        const convId = header.attr("id").split("_")[1];
+                                        await this.#analyseChasse(convId, element.find(".message").parent().attr("id"), element.find(".message").text());
                                         await this.#analyseChasses(convId);
                                     }
-                                    // Si on est sur des rapports de combat
-                                } else if (
-                                    titreMess.includes("Attaque réussie") ||
-                                    titreMess.includes("Attaque échouée") ||
-                                    titreMess.includes("Invasion") ||
-                                    titreMess.includes("Rebellion")
-                                ) {
-                                    const combatMessages = element.find(".message");
-                                    for (const elt of combatMessages.get()) {
-                                        await this.#analyseCombat($j(elt).parent().attr("id"), $j(elt).prev().text(), $j(elt).text());
-                                    }
-                                    this.#optionMessage(combatMessages.first().parent().attr("id"));
-                                }
-                                // Ajout des balises de mise en forme pour envoyer des messages
-                                if (element.find("div[id^='champ_bbcode_']").length && !Utils.comptePlus) {
-                                    this.plus(element.find("div[id^='champ_bbcode_']").attr("id").match(/\d+$/));
-                                }
-                                // Si on affiche plus de message
-                            } else if (element.attr("id") && element.attr("id").includes("message_")) {
-                                const container = element.closest(".contenu_conversation");
-                                if (container.length) {
-                                    const header = container.prevAll("[id^='conversation_']:first");
-                                    if (header.length) {
-                                        const titreChasse = header.find(".td_objet").text();
-                                        // Si on affiche plus de message d'un rapport de chasse
-                                        if (titreChasse.includes("chasseuses ont conquis")) {
-                                            const convId = header.attr("id").split("_")[1];
-                                            await this.#analyseChasse(convId, element.find(".message").parent().attr("id"), element.find(".message").text());
-                                            await this.#analyseChasses(convId);
-                                        }
-                                    }
                                 }
                             }
-                            // Si on affiche la liste des conversations
-                            if (element.attr("id") && element.attr("id").includes("liste_conversations")) {
-                                this.couleurMessage();
-                            }
+                        }
+
+                        // Recoloration des titres lorsque la liste des conversations est rechargée
+                        if (element.attr("id") && element.attr("id").includes("liste_conversations")) {
+                            this.couleurMessage();
                         }
                     }
                 }
             }, 0);
         });
-        // Configurer l'observateur pour observer les enfants de #corps_messagerie
+
+        // Démarrage de l'observation si le conteneur de la messagerie est présent
         const observerConfig = { childList: true, subtree: true };
         const corpsMessagerie = document.getElementById("corps_messagerie");
         if (corpsMessagerie) {
@@ -110,11 +131,18 @@ Utils.register(class Messagerie extends Page {
         }
         return this;
     }
+
     /**
-    *
-    */
+     * Ajoute les outils BBCode, le sélecteur de couleur sauvegardé et les listes de smileys
+     * supplémentaires lorsque le Compte+ officiel n'est pas actif.
+     *
+     * @param {number|string|Array<string>} [id=0] - Identifiant de la conversation ciblée (`0` pour un nouveau message).
+     * @returns {Messagerie|undefined} Instance courante pour le chaînage, ou `undefined` si Compte+ est actif.
+     */
     plus(id = 0) {
         if (Utils.comptePlus) return;
+
+        // Injection de la barre de mise en forme BBCode et du sélecteur de couleur
         let champsReponse = id != 0 ? "champ_reponse_" + id : "message_envoi";
         $j("#smileySuivant" + id).after(` <span style='cursor:pointer;position:relative;top:3px;'>
             <span style="position:relative;top:-4px"><input id="o_colorMess${champsReponse}" type="color" name="couleur" value="${monProfilUtilisateur.parametre["couleurMessagerie"].valeur}"/></span>
@@ -126,70 +154,96 @@ Utils.register(class Messagerie extends Page {
             <img onclick='miseEnForme("${champsReponse}","player");' title='Pseudo' src='images/BBCode/membre.gif' height='15'>
             <img onclick='miseEnForme("${champsReponse}","ally");' title='Alliance' src='images/BBCode/groupe.gif' height='15'>
             </span>`);
-        // event sur le changement de couleur
+
+        // Sauvegarde immédiate de la couleur de texte choisie
+        /** @sequence Choisir la couleur des messages et la sauvegarder */
         $j("#o_colorMess" + champsReponse).change((e) => {
             let color = e.currentTarget.value;
             $j(this).val(color.substring(1));
             monProfilUtilisateur.parametre["couleurMessagerie"].valeur = color;
             monProfilUtilisateur.parametre["couleurMessagerie"].sauvegarde();
         });
-        $j(`#${id != 0 ? "repondre_tous_" + id : "bt_envoi_message"}`).click((e) => {
+
+        // Application automatique de la balise [color] lors de l'envoi si différente du noir
+        /** @sequence Envelopper le message envoyé avec la couleur choisie */
+        $j(`#${id != 0 ? "repondre_tous_" + id : "bt_envoi_message"}`).click(() => {
             let color = $j("#o_colorMess" + champsReponse).val(), idChamps = `#${id != 0 ? "champ_reponse_" + id : "message_envoi"}`;
             if (color != "#000000")
                 $j(idChamps).val("[color=" + color + "]" + $j(idChamps).val() + "[/color]");
         });
-        // Ajoute des emoticones
+
+        // Peuplement des listes d'émoticônes supplémentaires
         $j("#listeSmiley2" + id).html(LISTESMILEY1.replace(/message/g, champsReponse));
         $j("#listeSmiley3" + id).html(LISTESMILEY2.replace(/message/g, champsReponse));
         $j("#listeSmiley4" + id).html(LISTESMILEY3.replace(/message/g, champsReponse));
         $j("#listeSmiley5" + id).html(LISTESMILEY4.replace(/message/g, champsReponse));
         $j("#listeSmiley6" + id).html(LISTESMILEY5.replace(/message/g, champsReponse));
         $j("#listeSmiley7" + id).html(LISTESMILEY6.replace(/message/g, champsReponse));
-        // event pour selectionner les listes de smiley
+
+        // Affichage des flèches de navigation des smileys sur les réponses
         if (id != 0) {
             if ($j("#tousLesSmiley" + id).find("div:visible").length)
                 $j("#smileySuivant" + id + ", #smileyPrecedent" + id).toggle();
-            $j("#smileySuivant" + id).prev().click((e) => { $j("#smileySuivant" + id + ", #smileyPrecedent" + id).toggle(); });
+            /** @sequence Basculer l'affichage des flèches de smileys d'une réponse */
+            $j("#smileySuivant" + id).prev().click(() => { $j("#smileySuivant" + id + ", #smileyPrecedent" + id).toggle(); });
         }
-        // event pour selectionner la liste precedante
+
+        // Remplacement des boutons natifs pour parcourir les listes de smileys en boucle
+        /** @sequence Afficher la liste précédente de smileys de la messagerie */
         $j("#smileyPrecedent" + id)
             .html(`<img title='Précédent' class='cursor' src='images/bouton/fleche-champs-gauche.gif'/>`)
             .removeAttr("onclick")
-            .click((e) => {
+            .click(() => {
                 let div = $j("#tousLesSmiley" + id + " div:visible");
                 div.hide();
                 div.prev().length ? div.prev().show() : $j("#tousLesSmiley" + id + " div:last").show();
             });
-        // event pour selectionner la liste suivante
+        /** @sequence Afficher la liste suivante de smileys de la messagerie */
         $j("#smileySuivant" + id)
             .html(`<img title='Suivant' class='cursor' src='images/bouton/fleche-champs-droite.gif'/>`)
             .removeAttr("onclick")
-            .click((e) => {
+            .click(() => {
                 let div = $j("#tousLesSmiley" + id + " div:visible");
                 div.hide();
                 div.next().length ? div.next().show() : $j("#tousLesSmiley" + id + " div:first").show();
             });
         return this;
     }
+
     /**
-    * @private
-    */
+     * Analyse un rapport de combat, injecte le détail dépliable et ajoute un raccourci de simulation
+     * en cas de défaite.
+     *
+     * @private
+     * @async
+     * @param {string} id - Attribut `id` de la ligne `<tr>` du message (format `message_<id>`).
+     * @param {string} dateHeure - Texte de date et heure du rapport.
+     * @param {string} message - Contenu textuel brut du rapport de combat.
+     * @returns {Promise<Messagerie>} Instance courante pour le chaînage.
+     */
     async #analyseCombat(id, dateHeure, message) {
-        let id_mess = id.split("_")[1], combat = new Combat({ id: id_mess, dateHeure: dateHeure, RC: message });
-        let simulation = message.includes("Vos troupes ont échoué") ? ` <span id="o_simuler_${id_mess}">Simuler</span>` : "";
-        // preparation de l'analyse
+        let idMess = id.split("_")[1], combat = new Combat({ id: idMess, dateHeure: dateHeure, RC: message });
+        let simulation = message.includes("Vos troupes ont échoué") ? ` <span id="o_simuler_${idMess}">Simuler</span>` : "";
+
+        // Exécution de l'analyse du rapport et insertion du panneau dépliable
         await combat.analyse();
-        // affichage des optiosn
-        $j("#" + id + " td:eq(1)").append(`<p class="o_#optionMessage gras cursor"><span id="show_info_${id_mess}">+</span>${simulation}</p><div id="o_analyse_${id_mess}" class="info_supp separateur_messages_meme_expe" style="display:none">${await combat.toHTMLMessagerie()}</div>`);
-        $j("#show_info_" + id_mess).click((e) => { $j(e.currentTarget).text($j(e.currentTarget).text() == "+" ? "-" : "+").parent().next().toggle("blind", 400); });
-        $j("#o_simuler_" + id_mess).click(async (e) => {
-            // ouverture de la boite combat sur l'onglet de simulation
+        $j("#" + id + " td:eq(1)").append(`<p class="o_#optionMessage gras cursor"><span id="show_info_${idMess}">+</span>${simulation}</p><div id="o_analyse_${idMess}" class="info_supp separateur_messages_meme_expe" style="display:none">${await combat.toHTMLMessagerie()}</div>`);
+
+        /** @sequence Déplier ou replier l'analyse du rapport de combat reçu */
+        $j("#show_info_" + idMess).click((e) => { $j(e.currentTarget).text($j(e.currentTarget).text() == "+" ? "-" : "+").parent().next().toggle("blind", 400); });
+
+        // Pré-remplissage de la boîte de simulation de combat à partir du RC
+        /** @sequence Simuler le rapport de combat reçu dans la boîte Combat */
+        $j("#o_simuler_" + idMess).click(async () => {
+            // Ouverture de la boîte combat sur l'onglet de simulation
             $j("#o_itemCombat").parent().click();
             $j("#o_tabsCombat").tabs("option", "active", 1);
-            // autocomplete des unites ennemies
+
+            // Remplissage des unités ennemies restantes après combat
             for (let i = 0; i < 14; i++)
                 $j("input[name='o_unite2_" + (i + 1) + "']").spinner("value", combat.armee2Ap.unite[i]);
-            // si je suis en defense dans le rc j'autocomplete les donnes de l'attaquant sinon l'inverse
+
+            // Selon notre position dans le RC, on pré-remplit les recherches et bonus de l'adversaire
             let recherchesAttaquant = await combat.attaquant.lire('Niveaux Recherches');
             let recherchesDefenseur = await combat.defenseur.lire('Niveaux Recherches');
             if (combat.position == 1) {
@@ -219,100 +273,126 @@ Utils.register(class Messagerie extends Page {
         });
         return this;
     }
+
     /**
-    * @private
-    */
-    async #analyseChasse(id_conv, id, message) {
-        let id_mess = id.split("_")[1];
-        if (!this._messagesOuvert.hasOwnProperty(id_mess)) {
+     * Analyse un rapport de chasse individuel, le cumule dans le bilan de sa conversation
+     * et injecte son détail dépliable s'il n'a pas encore été traité.
+     *
+     * @private
+     * @async
+     * @param {string} idConv - Identifiant de la conversation parente.
+     * @param {string} id - Attribut `id` de la ligne `<tr>` du message (format `message_<id>`).
+     * @param {string} message - Contenu textuel brut du rapport de chasse.
+     * @returns {Promise<Messagerie>} Instance courante pour le chaînage.
+     */
+    async #analyseChasse(idConv, id, message) {
+        let idMess = id.split("_")[1];
+        if (!this._messagesOuvert.hasOwnProperty(idMess)) {
             let chasse = new Chasse(message);
             if (!chasse.analyse()) return this;
 
-            // On marque immédiatement pour éviter les analyses multiples du même message
-            this._messagesOuvert[id_mess] = chasse;
+            // Marquage immédiat pour éviter les analyses multiples du même message
+            this._messagesOuvert[idMess] = chasse;
 
-            // Ajout de la chasse au bilan de la conversation (objet bilan séparé)
-            const keyConv = "conv_" + id_conv;
+            // Agrégation de la chasse dans l'objet bilan dédié à la conversation
+            const keyConv = "conv_" + idConv;
             this._messagesOuvert[keyConv] = this._messagesOuvert.hasOwnProperty(keyConv) ?
                 this._messagesOuvert[keyConv].ajoute(chasse) :
                 new Chasse("").ajoute(chasse);
 
             const htmlAnalyse = await chasse.toHTMLMessagerie();
-            $j("#" + id + " td:eq(1)").append(`<p id="show_info_${id_mess}" class="gras cursor">+</p><div id="o_analyse_${id_mess}" class="info_supp separateur_messages_meme_expe" style="display:none">${htmlAnalyse}</div>`);
-            $j("#show_info_" + id_mess).click((e) => { $j(e.currentTarget).text($j(e.currentTarget).text() == "+" ? "-" : "+").next().toggle("blind", 400); });
+            $j("#" + id + " td:eq(1)").append(`<p id="show_info_${idMess}" class="gras cursor">+</p><div id="o_analyse_${idMess}" class="info_supp separateur_messages_meme_expe" style="display:none">${htmlAnalyse}</div>`);
+            /** @sequence Déplier ou replier l'analyse du rapport de chasse reçu */
+            $j("#show_info_" + idMess).click((e) => { $j(e.currentTarget).text($j(e.currentTarget).text() == "+" ? "-" : "+").next().toggle("blind", 400); });
         }
         return this;
     }
-    /**
-    *
-    */
-    async #analyseChasses(id_conv) {
-        if (!this._messagesOuvert["conv_" + id_conv]) return;
 
-        const idBilan = "#o_bilan_" + id_conv;
-        const idBouton = "#show_bilan_" + id_conv;
+    /**
+     * Crée ou met à jour le panneau de bilan agrégé de toutes les chasses d'une conversation.
+     *
+     * @private
+     * @async
+     * @param {string} idConv - Identifiant de la conversation parente.
+     * @returns {Promise<void>}
+     */
+    async #analyseChasses(idConv) {
+        if (!this._messagesOuvert["conv_" + idConv]) return;
+
+        const idBilan = "#o_bilan_" + idConv;
+        const idBouton = "#show_bilan_" + idConv;
 
         if ($j(idBilan).length) {
-            $j(idBilan).html(await this._messagesOuvert["conv_" + id_conv].toHTMLMessagerie());
+            // Rafraîchissement du bilan existant après ajout d'un nouveau rapport
+            $j(idBilan).html(await this._messagesOuvert["conv_" + idConv].toHTMLMessagerie());
         } else {
-            // Empêcher les ajouts multiples si une création est déjà en cours
+            // Garde contre une double création si une mise à jour concurrente est déjà en cours
             if ($j(idBouton).length) return;
 
-            const conversationContainer = $j("#conversation_" + id_conv).next().next();
+            const conversationContainer = $j("#conversation_" + idConv).next().next();
             const lastMessage = conversationContainer.find(".message:last");
 
             if (lastMessage.length) {
-                // Création initiale
-                lastMessage.append(`<p id="show_bilan_${id_conv}" class="gras cursor souligne">Bilan</p><div id="o_bilan_${id_conv}" class="info_supp separateur_messages_meme_expe" style="display:none"></div>`);
+                lastMessage.append(`<p id="show_bilan_${idConv}" class="gras cursor souligne">Bilan</p><div id="o_bilan_${idConv}" class="info_supp separateur_messages_meme_expe" style="display:none"></div>`);
 
-                // On attache l'événement une seule fois
+                /** @sequence Déplier ou replier le bilan des chasses de la conversation */
                 $j(idBouton).click((e) => {
                     $j(e.currentTarget).next().toggle("blind", 400);
                 });
 
-                // Chargement du contenu
-                $j(idBilan).html(await this._messagesOuvert["conv_" + id_conv].toHTMLMessagerie());
+                $j(idBilan).html(await this._messagesOuvert["conv_" + idConv].toHTMLMessagerie());
             }
         }
     }
+
     /**
-    * @private
-    */
-    #optionMessage(id_conv) {
-        $j("#" + id_conv + " td:eq(0)").append(`<div class="cursor_copy o_group_bouton_mess">
-            <img id="copier_${id_conv}" src="${IMG_COPIER}" height="16" alt="copy" title="copier dans le presse papier"/></span>
-            <span id="copier_plus_${id_conv}"><img class="afficher_plus" src="images/icone/more_options.gif" title="Afficher les options" width="10" style="position:relative; top:-4px; margin-left:8px;"/>
-            <div id="choix_supp_${id_conv}" class="choix_supplementaires_option" style="z-index: 3;display: none;">
-                <div id="copier_hof_${id_conv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
+     * Ajoute les boutons de copie BBCode (simple, avec temps HOF, avec bonus ou les deux)
+     * sur une conversation contenant des rapports de combat.
+     *
+     * @private
+     * @param {string} idConv - Attribut `id` de la première ligne de message de la conversation.
+     */
+    #optionMessage(idConv) {
+        // Insertion du bouton principal et du menu déroulant des options de copie
+        $j("#" + idConv + " td:eq(0)").append(`<div class="cursor_copy o_group_bouton_mess">
+            <img id="copier_${idConv}" src="${IMG_COPIER}" height="16" alt="copy" title="copier dans le presse papier"/></span>
+            <span id="copier_plus_${idConv}"><img class="afficher_plus" src="images/icone/more_options.gif" title="Afficher les options" width="10" style="position:relative; top:-4px; margin-left:8px;"/>
+            <div id="choix_supp_${idConv}" class="choix_supplementaires_option" style="z-index: 3;display: none;">
+                <div id="copier_hof_${idConv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
                     <span class="intitule_choix">Copier avec Temps HOF</span>
                 </div>
-                <div id="copier_bonus_${id_conv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
+                <div id="copier_bonus_${idConv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
                     <span class="intitule_choix">Copier avec Bonus</span>
                 </div>
-                <div id="copier_hof_bonus_${id_conv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
+                <div id="copier_hof_bonus_${idConv}" class="choix_option option_deplacement" style="border-bottom:1px solid #B99D53;">
                     <span class="intitule_choix">Copier avec Temps HOF + Bonus</span>
                 </div>
-			</div></div>`);
-        // action menu plus
-        $j("#copier_plus_" + id_conv).click((e) => { $j("#choix_supp_" + id_conv).toggle(); });
-        // action bouton principale
-        let messDefaut = new Clipboard("#copier_" + id_conv, { text: () => { return this.#formatMessage(id_conv); } });
-        messDefaut.on("success", (e) => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
-        messDefaut.on("error", (e) => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
-        // action bouton supplementaire
-        let messHOF = new Clipboard("#copier_hof_" + id_conv, { text: () => { return this.#formatMessage(id_conv, true); } });
-        messHOF.on("success", (e) => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
-        messHOF.on("error", (e) => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
-        let messBonus = new Clipboard("#copier_bonus_" + id_conv, { text: () => { return this.#formatMessage(id_conv, false, true); } });
-        messBonus.on("success", (e) => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
-        messBonus.on("error", (e) => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
-        let messHOFBonus = new Clipboard("#copier_hof_bonus_" + id_conv, { text: () => { return this.#formatMessage(id_conv, true, true); } });
-        messHOFBonus.on("success", (e) => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
-        messHOFBonus.on("error", (e) => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
+            </div></div>`);
+
+        /** @sequence Afficher ou masquer les options de copie supplémentaires du message */
+        $j("#copier_plus_" + idConv).click(() => { $j("#choix_supp_" + idConv).toggle(); });
+
+        // Liaison des instances ClipboardJS aux quatre modes de copie
+        let messDefaut = new Clipboard("#copier_" + idConv, { text: () => { return this.#formatMessage(idConv); } });
+        messDefaut.on("success", () => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
+        messDefaut.on("error", () => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
+        let messHOF = new Clipboard("#copier_hof_" + idConv, { text: () => { return this.#formatMessage(idConv, true); } });
+        messHOF.on("success", () => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
+        messHOF.on("error", () => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
+        let messBonus = new Clipboard("#copier_bonus_" + idConv, { text: () => { return this.#formatMessage(idConv, false, true); } });
+        messBonus.on("success", () => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
+        messBonus.on("error", () => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
+        let messHOFBonus = new Clipboard("#copier_hof_bonus_" + idConv, { text: () => { return this.#formatMessage(idConv, true, true); } });
+        messHOFBonus.on("success", () => { $j.toast({ ...TOAST_SUCCESS, text: "Le rapport a été correctement copié dans le presse papier." }); });
+        messHOFBonus.on("error", () => { $j.toast({ ...TOAST_ERROR, text: "Une erreur a été rencontrée, la copie a échoué." }); });
     }
+
     /**
-    * Ajout d'un code couleur sur les messages par defaut
-    */
+     * Applique un code couleur par défaut sur les intitulés des conversations
+     * (rouge pour les pertes/attaques subies, vert pour les victoires/gains).
+     *
+     * @returns {Messagerie} Instance courante pour le chaînage.
+     */
     couleurMessage() {
         $j("tr[id^='conversation_']").each((i, elt) => {
             let titre = $j(elt).find("td:eq(3) .intitule_message").text();
@@ -323,44 +403,49 @@ Utils.register(class Messagerie extends Page {
         });
         return this;
     }
+
     /**
-    * @private
-    */
-    async #formatMessage(id_conv, hof = false, bonus = false) {
+     * Formate l'ensemble des rapports de combat d'une conversation en BBCode prêt à copier.
+     *
+     * @private
+     * @async
+     * @param {string} idConv - Attribut `id` de la première ligne de message de la conversation.
+     * @param {boolean} [hof=false] - Inclut les temps HOF calculés si `true`.
+     * @param {boolean} [bonus=false] - Inclut les bonus ennemis détectés si `true`.
+     * @returns {Promise<string>} Texte BBCode formaté.
+     */
+    async #formatMessage(idConv, hof = false, bonus = false) {
         let html = ``;
-        // pour chaque message de la conversation (attaque terrain + dome + loge par exemple)
-        await $j("#" + id_conv).parent().find("tr[id^='message_']").each(async (i, elt) => {
-            let message = $j(elt).find(".message").clone(), pseudo = "", armee = "", id = $j(elt).attr("id").split("_")[1];
-            // on remplace les br par des retours à la ligne
+        // Parcours de chaque message de la conversation (ex. terrain, dôme et loge successifs)
+        await $j("#" + idConv).parent().find("tr[id^='message_']").each(async (i, elt) => {
+            let message = $j(elt).find(".message").clone(), pseudo = "", id = $j(elt).attr("id").split("_")[1];
+
+            // Nettoyage du HTML cloné pour ne conserver que le texte brut du rapport
             message.find("br").replaceWith("\n");
-            // on supprime le plus/moins
             let detail = $j("div[id^='o_analyse']", message).remove();
-            // on supprimer l'analyse
             $j(".o_#optionMessage", message).remove();
-            // en fonction du rc on on met en evidence l'ennemie
+
+            // Mise en évidence de l'adversaire et des troupes selon le sens du combat
             let texte = message.text();
             if (texte.includes("Vous attaquez")) {
                 pseudo = texte.split("e de ")[1].split("\nTroupes")[0].split(",")[0];
-                // on met en gras l'armée
                 texte = texte.replace("Troupes en défense : ", "Troupes en défense : [b]");
                 texte = texte.replace("Vous infligez", "[/b]Vous infligez");
             } else {
                 pseudo = texte.split(" attaque")[0];
-                // on met en gras l'armée
                 texte = texte.replace("Troupes en attaque : ", "Troupes en attaque : [b]");
                 texte = texte.replace("Troupes en défense : ", "[/b]Troupes en défense : ");
             }
-            // on met le lien sur le joueur
+
+            // Enrichissement BBCode du pseudo, du lieu et de l'horodatage
             texte = texte.replace(pseudo, "[player]" + pseudo + "[/player]");
-            // on met en gras le lieu
             texte = texte.replace(/Terrain de Chasse/gi, "[b]Terrain de Chasse[/b]").replace(/fourmilière/gi, "[b]fourmilière[/b]").replace(/Loge Impériale/gi, "[b]Loge Impériale[/b]");
-            // on ajoute l'heure du RC
             html += "[b]" + $j(elt).find(".expe span > span").text() + "[/b] " + texte + "\n";
-            // si on veut le temps HOF
+
+            // Ajout optionnel des pertes HOF et des bonus ennemis extraits du panneau d'analyse
             if (hof) html += `Perte ${await monProfilJoueur.lire('Pseudo')} : ${detail.find("#temps_hof_vous_" + id).text()}\nPerte ${pseudo} : ${detail.find("#temps_hof_ennemie_" + id).text()}\nPerte totale : ${detail.find("#temps_hof_total_" + id).text()}\n\n`;
-            // si on veut les bonus
             if (bonus) html += `${detail.find("#bonus_ennemie_" + id).text()}\n`;
         });
         return html;
     }
-})
+});

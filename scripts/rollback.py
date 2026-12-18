@@ -160,6 +160,7 @@ def rollback_release(ctx, branch, dry_run=False, no_commit_check=False):
 
 
 def main():
+    """Point d'entrée CLI : analyse les arguments et lance le rollback de release."""
     parser = argparse.ArgumentParser(
         description="Rollback de la dernière release sur la branche 'release'."
     )

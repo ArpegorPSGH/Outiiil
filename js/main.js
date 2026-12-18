@@ -1,18 +1,32 @@
 /*
  * main.js
- * Hraesvelg
- **********************************************************************/
+ * Point d'entrée principal du runtime Outiiil :
+ *   - Surcharge AJAX (temporisation log-normale et réessais exponentiels)
+ *   - Détermination de la version effective du runtime
+ *   - Configuration des bibliothèques tierces (jQuery UI, Numeral, Moment, Highcharts, DataTables)
+ *   - Initialisation du framework global, des gestionnaires, des boîtes du dock, des traceurs et du routage Page
+ */
 
-/**
-* Classe principale du projet : appelle les classes en fonction de la route.
-*
-* @class Main
-*/
 !async function () {
-    // Save jQuery reference immediately (before page scripts can overwrite $ after DOMContentLoaded)
+    // --- Initialisation jQuery et surcharge AJAX ---
+
+    // Sauvegarder immédiatement la référence jQuery avant que les scripts de Fourmizzz ne puissent écraser $ après DOMContentLoaded.
     var $j = window.jQuery;
+
+    /**
+     * Référence jQuery isolée de l'extension, conservée avant l'exécution des scripts de la page.
+     *
+     * @type {Object}
+     * @global
+     */
     window.$j = $j;
 
+    /**
+     * Calcule un délai aléatoire (en ms) suivant une loi log-normale bornée via la méthode de Box-Muller,
+     * afin de lisser la cadence des requêtes HTTP envoyées vers Fourmizzz.
+     *
+     * @returns {number} Délai borné entre `AJAX_DELAY_MIN_MS` et `AJAX_DELAY_MAX_MS`.
+     */
     function getRandomAjaxDelay() {
         const u1 = Math.random() || 1e-10;
         const u2 = Math.random();
@@ -21,6 +35,7 @@
         return Math.min(AJAX_DELAY_MAX_MS, Math.max(AJAX_DELAY_MIN_MS, Math.round(delay)));
     }
 
+    // Intercepter les appels $j.ajax pour appliquer le lissage temporel et des réessais automatiques en cas d'erreur réseau
     const originalAjax = $j.ajax.bind($j);
     $j.ajax = function (url, options) {
         let settings = typeof url === "object" ? $j.extend({}, url) : $j.extend({}, options, { url });
@@ -33,6 +48,7 @@
 
         const deferred = $j.Deferred();
 
+        // Exécute une tentative AJAX après temporisation, avec backoff exponentiel + jitter en cas d'échec
         function executeAttempt(attempt, delay) {
             setTimeout(() => {
                 originalAjax(settings)
@@ -58,8 +74,14 @@
         return deferred.promise();
     };
 
-    // Ensure the DOM is ready before running game logic
-    // In userScript world: MAIN, the script runs at document_start before DOM is ready
+    // --- Attente du DOM et du runtime ---
+
+    /**
+     * Retourne une promesse résolue lorsque le DOM est prêt à être manipulé.
+     * Nécessaire car l'userScript en monde `MAIN` s'exécute dès `document_start`.
+     *
+     * @returns {Promise<void>} Promesse résolue à `DOMContentLoaded` (ou immédiatement si déjà prêt).
+     */
     function domReady() {
         if (document.readyState === 'loading') {
             return new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve));
@@ -69,21 +91,20 @@
 
     await domReady();
 
-    // Wait for runtime_init.js to finish (it sets window.VERSION from the dynamic
-    // runtime version, which can be newer than the installed extension manifest).
+    // Attendre la fin de runtime_init.js afin de récupérer window.VERSION issu du runtime dynamique
     if (window.__outiiil_runtime_init_promise) {
         try { await window.__outiiil_runtime_init_promise; } catch (e) { /* ignore */ }
     }
 
-    // si l'utilisateur est identifié
+    // --- Détection de session et de version ---
+
+    // N'exécuter l'extension que si l'utilisateur est authentifié sur Fourmizzz
     if ($j(".boite_connexion_titre:first").text() != "Connexion") {
-        // Wait for dev mode info from bridge before proceeding
+        // Récupérer le mode d'exécution (dev vs prod) auprès du bridge avant de résoudre la version
         const isDevMode = (await (window.browserAPI && window.browserAPI._devModeReady ? window.browserAPI._devModeReady : Promise.resolve(false))) === true;
         let versionRetenue = null;
 
-        // runtime_init.js may have already set window.VERSION from the dynamic runtime
-        // (RUNTIME_INFO / storage). That is the version actually loaded, which can be
-        // newer than the installed extension manifest — preserve it.
+        // Préserver window.VERSION si runtime_init.js l'a déjà résolue depuis le runtime dynamique
         if (window.VERSION) {
             versionRetenue = window.VERSION;
             console.log('[Outiiil Main] Version already set by runtime_init:', versionRetenue);
@@ -94,6 +115,12 @@
                 const manifestResponse = await fetch(manifestURL);
                 if (manifestResponse.ok) {
                     const manifest = await manifestResponse.json();
+                    /**
+                     * Contenu du `manifest.json` de l'extension chargé localement.
+                     *
+                     * @type {Object}
+                     * @global
+                     */
                     window.manifest = manifest;
                     versionRetenue = manifest.version || versionRetenue;
                 }
@@ -102,13 +129,8 @@
             }
         } else {
             console.log('[Outiiil Main] PROD_MODE: version not set by runtime_init, using manifest.json');
-            // In PROD mode, dist/version.json is NOT packaged in the extension zip
-            // (only manifest.json, js/, icons/ are). The runtime + version.json are
-            // served from GitHub Pages and cached in chrome.storage.local by the
-            // service worker (background.js). runtime_init.js already tried to read
-            // the cached version via RUNTIME_INFO RPC. If that failed, fall back to
-            // the installed extension manifest version, which is always available
-            // locally and never requires a network fetch.
+            // En production, dist/version.json n'est pas empaqueté dans le zip socle ;
+            // en cas d'échec de RUNTIME_INFO, on se replie sur manifest.json local (sans appel réseau).
             try {
                 const manifestURL = Utils.getExtensionURL('manifest.json');
                 const manifestResponse = await fetch(manifestURL);
@@ -126,24 +148,31 @@
             console.error('[Outiiil Main] No version could be determined, defaulting to 1.0.0');
             versionRetenue = "1.0.0";
         }
+
+        /**
+         * Version effective du runtime Outiiil utilisée pour les vérifications de compatibilité.
+         *
+         * @type {string}
+         * @global
+         */
         window.VERSION = versionRetenue;
         console.log('[Outiiil Main] Final version:', window.VERSION, 'isDevMode=' + isDevMode);
 
-        // Modification du theme jquery humanity
+        // --- Configuration des bibliothèques tierces ---
+
+        // Injecter le thème jQuery UI Humanity et configurer la localisation française des bibliothèques
         $j("head").append("<link rel='stylesheet' href='https://code.jquery.com/ui/1.12.1/themes/humanity/jquery-ui.min.css'/>");
-        // Chargement du language francais
         numeral.locale("fr");
         moment.locale("fr");
-
         Highcharts.setOptions({ lang: { months: MOIS_FR, shortMonths: MOIS_RAC_FR, weekdays: JOUR_FR, decimalPoint: ',', thousandsSep: ' ' } });
-        // Ajout du tri pour les nombres
+
+        // Déclarer les types de tri personnalisés et la langue française par défaut pour DataTables
         try {
             $j.fn.dataTable.ext.type.order["quantite-grade-pre"] = (d) => { return d ? parseInt(d.replace(/\s/g, '')) : 0; };
             $j.fn.dataTable.ext.type.order["moment-D MMM YYYY-pre"] = (d) => { return d ? moment(d.replace('.', ''), "D MMM YYYY", "fr", true).unix() : 0; };
             $j.fn.dataTable.ext.type.order["moment-D MMM [à] HH[h]mm-pre"] = (d) => { return d ? moment(d.replace('.', ''), "D MMM [à] HH[h]mm", "fr", true).unix() : 0; };
             $j.fn.dataTable.ext.type.order["time-unformat-pre"] = (d) => { return d ? Utils.timeToInt(d) : 0; };
 
-            // Configuration globale de DataTables (Français)
             $j.extend(true, $j.fn.dataTable.defaults, {
                 bInfo: false,
                 bAutoWidth: false,
@@ -174,26 +203,56 @@
             console.warn('[Outiiil] DataTables initialization skipped:', e.message);
         }
 
-        await initialiserFrameworkGlobal(); // Ensure framework is initialized before anything else
+        // --- Initialisation applicative ---
 
+        // Découvrir les classes et préparer les caches globaux avant d'instrumenter ou d'instancier le framework
+        await initialiserFrameworkGlobal();
+
+        /**
+         * Instance globale du système de journalisation et d'instrumentation des classes du framework.
+         *
+         * @type {Logger}
+         * @global
+         */
         window.logger = new Logger();
         await logger.instrumenterClassesFramework();
 
-        // Charger et synchroniser les sections
+        /**
+         * Gestionnaire global de découverte, synchronisation et cache des sections du forum.
+         *
+         * @type {GestionnaireSections}
+         * @global
+         */
         window.gestionnaireSections = new GestionnaireSections();
 
+        /**
+         * Gestionnaire global de suivi des versions minimales requises par l'alliance.
+         *
+         * @type {GestionnaireVersions}
+         * @global
+         */
         window.gestionnaireVersions = new GestionnaireVersions();
 
         console.log("Sections requises découvertes :", sectionsRequises);
 
-        // Initialisation du profil du joueur en cours
+        /**
+         * Préférences locales de l'utilisateur stockées dans le navigateur.
+         *
+         * @type {ProfilUtilisateur}
+         * @global
+         */
         window.monProfilUtilisateur = new ProfilUtilisateur();
-        // chargement des parametre
         await monProfilUtilisateur.getParametre();
 
-        window.monProfilJoueur = new Joueur()
+        /**
+         * Instance `Joueur` représentant le compte Fourmizzz actuellement connecté.
+         *
+         * @type {Joueur}
+         * @global
+         */
+        window.monProfilJoueur = new Joueur();
 
-        // Chargement du joueur courant et affichage des outils
+        // Charger le profil joueur courant, puis afficher l'interface globale et exécuter la page active
         await monProfilJoueur.chargerJoueurCourant().then(async (isLoaded) => {
             try {
                 if (!isLoaded) {
@@ -201,38 +260,40 @@
                     return;
                 }
                 console.log('monProfilJoueur: ', monProfilJoueur);
-                // od = new OrdreRadar(null);
-                // monProfilJoueur.attributs[5] = od;
-                // monProfilJoueur.attributs.splice(8, 0, 'test');
-                // monProfilJoueur.attributs.splice(13, 1);
-                // console.error('test modifications:', monProfilJoueur);
-                // console.log('monProfilUtilisateur', monProfilUtilisateur);
-                // console.error('test verrouillage 2');
-                // commandeTest = new Commande(null);
-                // console.log('test duplication:', commandeTest);
-                // await commandeTest.ecrire('Matériaux Demandés', 1000);
-                // console.error('test');
-                // listetest = ['Objet 1', 'Objet 2'];
-                // dictest = { 'Objet 1': 'Objet 1', 'Objet 2': 'Objet 2' };
-                // console.error('test duplication:', [{ 'listetest': listetest, 'dictest': dictest }, 'supplément']);
-                // console.error('test duplication2:', [{ 'listetest': listetest, 'dictest': dictest }, 'supplément']);
-                // console.error('test duplication2:', { base: [listetest, dictest], complement: 'supplément' });
 
                 await gestionnaireSections.chargerSections();
 
+                /**
+                 * Gestionnaire global des droits Outiiil et Fourmizzz pour l'alliance courante.
+                 *
+                 * @type {GestionnaireDroits}
+                 * @global
+                 */
                 window.gestionnaireDroits = new GestionnaireDroits();
 
-                // Ajout des outils
+                // Afficher le dock principal et les boîtes persistantes (Compte+, Radar)
                 let boite = new Dock();
                 await boite.afficher();
-                // boite compte plus
+
+                /**
+                 * Boîte flottante affichant le résumé Compte+ (constructions, recherches, pontes, attaques).
+                 *
+                 * @type {BoiteComptePlus}
+                 * @global
+                 */
                 window.boiteComptePlus = new BoiteComptePlus();
                 await boiteComptePlus.afficher();
-                // Boite radar
+
+                /**
+                 * Boîte flottante de suivi des cibles du radar.
+                 *
+                 * @type {BoiteRadar}
+                 * @global
+                 */
                 window.boiteRadar = new BoiteRadar();
                 await boiteRadar.afficher();
 
-                // Traceur
+                // Démarrer les traceurs en arrière-plan si la clé de traceur est configurée
                 if (monProfilUtilisateur.parametre["cleTraceur"].valeur) {
                     let traceur1 = new TraceurJoueur(monProfilUtilisateur.parametre["etatTraceurJoueur"].valeur, monProfilUtilisateur.parametre["intervalleTraceurJoueur"].valeur, monProfilUtilisateur.parametre["nbPageTraceurJoueur"].valeur);
                     traceur1.tracer();
@@ -240,7 +301,7 @@
                     traceur2.tracer();
                 }
 
-                // Routing automatique via la fabrique Page
+                // Instancier et initialiser la classe Page correspondant à l'URL courante
                 let page = new Page();
                 if (page) {
                     console.log(`Page détectée : ${page.constructor.name}`);
@@ -256,14 +317,25 @@
     }
 }();
 
+// --- Initialisation globale du framework ---
+
 /**
- * Initialise les composants centraux du framework d'alliance.
- * Cette fonction est conçue pour être appelée au démarrage de l'extension
- * ou pour réparer un état global corrompu.
+ * Initialise les composants centraux du framework d'alliance :
+ * registre des classes découvertes, caches globaux, ensemble des sections requises
+ * et état global de transaction.
+ * Conçue pour être appelée au démarrage de l'extension ou pour réparer un état global corrompu.
+ *
+ * @async
+ * @returns {Promise<void>}
  */
 async function initialiserFrameworkGlobal() {
 
-    // 1a. Construire le registre global de classes
+    /**
+     * Registre global classant les constructeurs découverts par héritage (`ObjetForum`, `FonctionnaliteAlliance`, `Page`).
+     *
+     * @type {{ObjetForum: Map<string, Function>, FonctionnaliteAlliance: Map<string, Function>, Page: Map<string, Function>}}
+     * @global
+     */
     window.registreClasses = {
         FonctionnaliteAlliance: new Map(),
         ObjetForum: new Map(),
@@ -272,20 +344,18 @@ async function initialiserFrameworkGlobal() {
 
     const classesMap = await Utils.decouvrirClasses();
 
+    // Répartir chaque classe enregistrée dans sa catégorie de registre selon son prototype
     for (const [key, ClassConstructor] of classesMap.entries()) {
         try {
             if (ClassConstructor.prototype instanceof ObjetForum) {
                 registreClasses.ObjetForum.set(key, ClassConstructor);
-                // console.log(`  Added ${key} to ObjetForum registry (detected via prototype).`);
             } else if (ClassConstructor.prototype instanceof FonctionnaliteAlliance) {
                 registreClasses.FonctionnaliteAlliance.set(key, ClassConstructor);
-                // console.log(`  Added ${key} to FonctionnaliteAlliance registry (detected via prototype).`);
             } else if (ClassConstructor.prototype instanceof Page) {
                 registreClasses.Page.set(key, ClassConstructor);
-                // console.log(`  Added ${key} to Page registry (detected via prototype).`);
             }
         } catch (error) {
-            // Ignorer
+            // Ignorer les entrées non constructibles ou sans prototype standard
         }
     }
 
@@ -293,13 +363,40 @@ async function initialiserFrameworkGlobal() {
     console.log("Registre des classes 'FonctionnaliteAlliance':", registreClasses.FonctionnaliteAlliance);
     console.log("Registre des classes 'Page':", registreClasses.Page);
 
-    // 1c. Initialiser les caches globaux
+    /**
+     * Cache des graphes de dépendances d'objets forum analysés par AST pour les fonctionnalités.
+     *
+     * @type {Map<string, *>}
+     * @global
+     */
     window.dependancesObjetForumsCache = new Map();
+
+    /**
+     * Cache des appels de chargement `chargerObjetsForum` détectés statiquement par classe.
+     *
+     * @type {Map<string, *>}
+     * @global
+     */
     window.appelsChargementCache = new Map();
-    window.objetForumsCache = new Map(); // Nouvelle variable globale
+
+    /**
+     * Cache mémoire des instances d'`ObjetForum` chargées durant la session de page.
+     *
+     * @type {Map<string, *>}
+     * @global
+     */
+    window.objetForumsCache = new Map();
+
+    /**
+     * Cache des sections de forum déjà lues (métadonnées et sujets associés).
+     *
+     * @type {Map<string, *>}
+     * @global
+     */
     window.sectionsEnCache = new Map();
 
-    // Création de la liste globale des sections
+    // Collecter l'ensemble des sections requises depuis LOCATION_HISTORY de chaque ObjetForum
+    // en retenant, en cas de partage d'une même section, la visibilité la plus restrictive.
     const sectionsMap = new Map();
 
     registreClasses.ObjetForum.forEach(ClasseObjetForum => {
@@ -341,11 +438,19 @@ async function initialiserFrameworkGlobal() {
         }
     });
 
+    /**
+     * Ensemble global des sections forum nécessaires au fonctionnement de l'extension.
+     *
+     * @type {Set<{nom: string, visibilite: string, estDerniere: boolean}>}
+     * @global
+     */
     window.sectionsRequises = new Set(sectionsMap.values());
 
-    // Création de la variable globale des transactions
+    /**
+     * Transaction forum actuellement active (`null` lorsqu'aucune transaction n'est en cours).
+     *
+     * @type {?Transaction}
+     * @global
+     */
     window.transaction = null;
-    // window.transaction2 = null;
-    // window.transaction3 = null;
-
 }

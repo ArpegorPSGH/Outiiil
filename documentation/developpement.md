@@ -34,8 +34,8 @@ Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du main
   1. Installez et vérifiez les dépendances du projet une seule fois : `python scripts/install_deps.py` ([`scripts/install_deps.py`](../scripts/install_deps.py)) installe [`requirements-doc.txt`](../requirements-doc.txt) (`mkdocs`, `mkdocs-material`) et vérifie/installe automatiquement `node`, `git` et `gh` si absents (utilisez `--check` pour vérifier sans installer, `--upgrade` pour mettre à jour ou `--no-gh` pour ignorer `gh`).
   2. Double-cliquez sur [`ouvrir_doc.bat`](../ouvrir_doc.bat) à la racine du dépôt (ou exécutez `python scripts/serve_doc.py` via [`scripts/serve_doc.py`](../scripts/serve_doc.py)) pour générer la documentation de façon incrémentale puis l'ouvrir automatiquement dans votre navigateur.
   3. Pour générer uniquement le site sans serveur : `python scripts/build_docs.py` ([`scripts/build_docs.py`](../scripts/build_docs.py) — options : `--full` pour forcer un rebuild complet, `--max-depth N` pour ajuster la profondeur des diagrammes de flux, `--clean` pour purger le cache, `--output DIR` pour choisir le dossier cible).
-- **Pré-déploiement ([`scripts/test_prod.py`](../scripts/test_prod.py)) :** `python scripts/test_prod.py [--verify]` compile également la documentation complète (`scripts/build_docs.py --full`) et la déploie dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur le dépôt de test (ex. `https://<owner>.github.io/Outiiil-test/doc/`) — tout en créant au besoin le tag et la release GitHub sur ce dépôt de test — afin de valider le déploiement et la documentation en conditions réelles avant toute release (voir [section 5.3](#53-tests-de-pré-déploiement-simulation-production-dev_mode--false)).
-- **Déploiement en release :** `python scripts/release.py` ([`scripts/release.py`](../scripts/release.py)) lance automatiquement un build complet (`scripts/build_docs.py --full`) et déploie le site généré dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur la branche `release` (voir [section 5.4](#54-effectuer-une-release-scriptsreleasepy)). Aucun artefact généré (`.doc_cache/`, `.doc_build/`, `doc/`) n'est suivi dans Git sur `dev`.
+- **Pré-déploiement ([`scripts/test_prod.py`](../scripts/test_prod.py)) :** `python scripts/test_prod.py [--verify]` compile également la documentation complète ([`scripts/build_docs.py`](../scripts/build_docs.py) `--full`) et la déploie dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur le dépôt de test (ex. `https://<owner>.github.io/Outiiil-test/doc/`) — tout en créant au besoin le tag et la release GitHub sur ce dépôt de test — afin de valider le déploiement et la documentation en conditions réelles avant toute release (voir [section 5.3](#53-tests-de-pré-déploiement-simulation-production-dev_mode--false)).
+- **Déploiement en release :** `python scripts/release.py` ([`scripts/release.py`](../scripts/release.py)) lance automatiquement un build complet ([`scripts/build_docs.py`](../scripts/build_docs.py) `--full`) et déploie le site généré dans `doc/` (avec `.nojekyll`) à côté de `dist/` sur la branche `release` (voir [section 5.4](#54-effectuer-une-release-scriptsreleasepy)). Aucun artefact généré (`.doc_cache/`, `.doc_build/`, `doc/`) n'est suivi dans Git sur `dev`.
 
 ---
 
@@ -125,7 +125,7 @@ Toute évolution du code ou de l'adresse des fichiers doit s'accompagner du main
      - la valeur calculée si tout réussit ;
      - la chaîne de restriction (`'Restreint'` ou `STRING_RESTRICTION`) si une dépendance lève [`ErreurRestriction`](../js/class/framework/ErreurRestriction.js) ;
      - `'<i>Incalculable</i>'` si le résultat est `NaN`, `null` ou `undefined`.
-4. **Raccourcis de lecture sur [`ObjetForum`](../js/class/framework/ObjetForum.js)`.lire(noms)` :** En plus des noms individuels, `ObjetForum.lire()` accepte les mots-clés suivants :
+4. **Raccourcis de lecture sur [`ObjetForum`](../js/class/framework/ObjetForum.js)`.lire(noms)` :** En plus des noms individuels, [`ObjetForum`](../js/class/framework/ObjetForum.js)`.lire()` accepte les mots-clés suivants :
    - `null`, `'tout'` ou `'tous'` : retourne tous les paramètres (dernière version) et tous les attributs ;
    - `'parametres'` : retourne uniquement les paramètres ;
    - `'attributs'` : retourne uniquement tous les attributs ;
@@ -163,7 +163,7 @@ Une boîte peut être ouverte depuis le **dock** (barre d'outils globale, prése
    - ajoutez un `<div id="o_toolbarItemN" class="o_toolbarItem" title="…"><span id="o_item<Nom>"/></div>` dans `this._html` (numérotation `N` incrémentale) ;
    - instanciez la boîte dans le constructeur : `this._boite<Nom> = new Boite<Nom>();` ;
    - ajoutez un `case "o_item<Nom>": await this._boite<Nom>.afficher(); break;` dans le `switch` du listener `.o_toolbarItem.click(...)`.
-2. Le dock est instancié automatiquement par `initialiserFrameworkGlobal()` ([`js/main.js`](../js/main.js)) via `new Dock().afficher()`. Si la boîte doit être affichée d'emblée (sans clic), instanciez-la et appelez `await …afficher()` dans `initialiserFrameworkGlobal()` (comme [`BoiteComptePlus`](../js/class/boite/ComptePlus.js) et [`BoiteRadar`](../js/class/boite/Radar.js)).
+2. Le dock est instancié automatiquement par `initialiserFrameworkGlobal()` ([`js/main.js`](../js/main.js)) via `new Dock().afficher()`. Si la boîte doit être affichée d'emblée (sans clic), instanciez-la et appelez `await …afficher()` dans `initialiserFrameworkGlobal()` (comme [`BoiteComptePlus`](../js/class/autre/ComptePlus.js) et [`BoiteRadar`](../js/class/autre/Radar.js)).
 
 #### Intégration à une page
 
@@ -264,7 +264,7 @@ Incrémentez la propriété statique `VERSION_LOGIQUE` dès que la logique de fo
 
 - [`ObjetForum`](../js/class/framework/ObjetForum.js)`.PARAMETRES_OBJET` est un tableau de tableaux : chaque sous-tableau définit l'ensemble exact des [`ParametreObjetForum`](../js/class/framework/ParametreObjetForum.js) pour une version de structure de l'objet (`v0`, `v1`, etc.).
 - L'ordre des paramètres dans un sous-tableau détermine l'ordre d'enregistrement sur le forum.
-- **Accès obligatoire via `lire()` et `ecrire()` :** Utilisez toujours `objet.lire(...)` et `objet.ecrire(...)` (qui délèguent à `ParametreObjetForum.lire()` / `ecrire()` avec gestion des verrous et validation par `checkValeur`). N'accédez jamais directement à la propriété `valeur` d'un paramètre.
+- **Accès obligatoire via `lire()` et `ecrire()` :** Utilisez toujours `objet.lire(...)` et `objet.ecrire(...)` (qui délèguent à [`ParametreObjetForum`](../js/class/framework/ParametreObjetForum.js)`.lire()` / `ecrire()` avec gestion des verrous et validation par `checkValeur`). N'accédez jamais directement à la propriété `valeur` d'un paramètre.
 
 ---
 
@@ -306,6 +306,8 @@ Pour garantir la robustesse de toute nouvelle fonctionnalité :
 - [`autre/`](../js/class/autre/) : Autres classes utilitaires ou métier.
 
 ### 4.2 Conventions de code, architecture et maintenance technique
+- **Conformité des fichiers existants :** Si vous constatez qu'un fichier existant ne respecte pas les règles et conventions de ce document (langue ou présence des commentaires et JSDoc, nommage, visibilité, code inutilisé, etc.), vous êtes invité à le corriger pour le remettre en conformité.
+- **Code inutilisé :** Tout code mort ou inutilisé rencontré (variables, constantes, fonctions, méthodes, propriétés ou imports devenus sans usage) doit être retiré.
 - **Héritage direct :** Les classes de paramètres, objets, fonctionnalités, pages et boîtes doivent hériter directement de leur classe mère respective ([`ParametreObjetForum`](../js/class/framework/ParametreObjetForum.js), [`ObjetForum`](../js/class/framework/ObjetForum.js), [`FonctionnaliteAlliance`](../js/class/framework/FonctionnaliteAlliance.js), [`Page`](../js/class/framework/Page.js), [`Boite`](../js/class/framework/Boite.js)).
 - **Enregistrement global :** Toutes les classes sans exception doivent être déclarées via [`Utils`](../js/class/framework/Utils.js)`.register(class NomClasse ...)`. Cela permet au [`Logger`](../js/class/framework/Logger.js) d'identifier les classes, tracer les instances et ignorer les membres privés lors de l'instrumentation/sérialisation.
 - **Limitation des logs :** Limitez les ajouts de logs à l'essentiel, et uniquement pour les informations qui ne sont pas déjà couvertes par les logs automatiques du framework ([`Logger`](../js/class/framework/Logger.js), entrée et sortie de fonctions).
@@ -331,6 +333,8 @@ Pour garantir la robustesse de toute nouvelle fonctionnalité :
 
 L'extracteur AST ([`scripts/doc/extract_docs.js`](../scripts/doc/extract_docs.js)) génère automatiquement la référence API, les diagrammes de classes Mermaid et les diagrammes de flux dynamiques (`flowchart TD`) à partir du code et des commentaires **JSDoc moderne**.
 
+- **Organisation des chemins de sortie :** les chemins des pages API (`api/...`) et des diagrammes d'interactions utilisateur (`diagrammes/flux/interactions/...`) reflètent la structure des dossiers du code source (par rapport à `js/class/`), y compris les sous-dossiers ; le nom de fichier reste le nom de la classe (ex. `js/class/parametre/commande/DateApres.js` → `api/parametre/commande/DateApres.md`, et `js/class/fonctionnalite/membres/Actualiser.js` → `diagrammes/flux/interactions/fonctionnalite/membres/Actualiser.md`).
+
 - **Obligation de création et de maintien :**
   - Chaque **classe**, **méthode** (publique, protégée et privée `#`), **fonction globale**, **propriété** (statique et d'instance) et **variable/constante déclarée au niveau global ou module** créée ou modifiée doit posséder un bloc JSDoc `/** ... */` comportant une **description** (plus ou moins concise selon sa complexité) et sa signature complète.
   - Les variables locales internes aux fonctions ou méthodes sont exclues de la description JSDoc (voir ci-dessous pour le typage ponctuel AST).
@@ -339,7 +343,10 @@ L'extracteur AST ([`scripts/doc/extract_docs.js`](../scripts/doc/extract_docs.js
   - **Classes :** description claire du rôle de la classe (plus ou moins concise selon sa complexité), `@class NomClasse`, `@extends ClasseMere`.
   - **Méthodes et fonctions :** description (plus ou moins concise selon la complexité), `@param {Type} nom - Description` pour chaque variable en entrée (utiliser `[nom]` ou `[nom=valeur]` pour les paramètres optionnels), `@returns {Type} Description`, `@throws {Type} Description` le cas échéant, ainsi que `@static`, `@async`, `@private`, `@protected`, `@override`.
   - **Propriétés (statiques et d'instance), variables et constantes globales (ou de niveau module) :** description systématique (plus ou moins concise selon leur complexité), `@type {Type}`, `@const` / `@global`, et `@typedef {Object} NomType` + `@property {Type} champ - Description` pour les structures de données complexes.
-  - **Interactions utilisateur (diagrammes de flux) :** Ajoutez le tag `@sequence Libellé fonctionnel de l'action` juste au-dessus d'un listener UI (`$j(...).onActionSecurisee(...)`, `.on('click', ...)`, `.click(...)`, `.addEventListener(...)`) pour lui attribuer un titre explicite dans les diagrammes de flux générés.
+  - **Interactions utilisateur (diagrammes de flux) :** Le tag `@sequence Libellé fonctionnel de l'action` est **obligatoire sur tout enregistrement d'écouteur déclenché par une interaction utilisateur**, quel que soit le type d'événement : pointeur/souris (`click`, `dblclick`, `contextmenu`, `mousedown`, `mouseup`, `mousemove`, `mouseover`/`mouseout`, `mouseenter`/`mouseleave`, `wheel`, `scroll`, `resize`, `dragstart`...), clavier (`keydown`, `keypress`, `keyup`), formulaires (`change`, `input`, `submit`, `reset`, `focus`/`blur`, `focusin`/`focusout`, `select`) ou widgets jQuery UI attachés via `.on(...)` (`spin`/`slide` et leurs dérivés, ex. `.on("input spin", ...)`).
+    - **Enregistrements détectés** ([`scripts/doc/extract_docs.js`](../scripts/doc/extract_docs.js)) : `$j(...).onActionSecurisee(...)`, `$j(...).on(...)`, `.off(...).on(...)`, `$j(...).click(fn)`, les raccourcis jQuery (`.change(fn)`, `.keyup(fn)`, `.scroll(fn)`, etc. — uniquement avec un handler en argument) et `addEventListener(type, fn)`. Chaque écouteur détecté devient le point d'entrée d'un diagramme de la section *Diagrammes de flux → Interactions utilisateur* de la documentation générée.
+    - **Placement du tag :** placez le bloc `/** @sequence ... */` **immédiatement au-dessus** de l'appel d'enregistrement (aucun commentaire `//` ni autre texte ne doit séparer le bloc JSDoc de l'appel, sinon le tag est ignoré). Sans tag, le nœud reçoit le libellé technique par défaut `eventType sélecteur`, peu lisible.
+    - **Ne sont pas des interactions utilisateur** (non détectés, à ne pas annoter) : les **initialisations de widgets** jQuery UI (`.slider({...})`, `.spinner({...})`, `.datepicker({...})`, `.autocomplete({...})`, `.tooltip({...})`, etc. — si leur comportement doit figurer dans les diagrammes, attachez-le plutôt via `.on(...)` avec un nom d'événement reconnu (ex. `.on("slidechange", ...)`) ; les événements **internes** (`message`, `DOMContentLoaded`, `success`/`error` de Clipboard, `beforeunload`, etc.) ; le pseudo-événement `.hover(entré, sorti)` (style purement cosmétique) ; et les déclenchements programmatiques sans handler (`$j(...).click()`, `$j(...).focus()`, `.submit()`, etc.).
 - **Lisibilité des graphes d'appels AST :** Typage explicite des paramètres (`@param {Commande} cmd`) et, uniquement lorsque nécessaire pour la résolution statique des appels de méthodes sur une variable locale, annotation inline `/** @type {Joueur} */` (sans description obligatoire sur les variables internes aux fonctions/méthodes).
 
 ### 4.4 Conventions de visibilité, de nommage et de commentaire
@@ -374,7 +381,7 @@ Règles :
 
 #### Commentaire du code
 
-Le code doit être **extensivement commenté** :
+Le code doit être **extensivement commenté**, et tous les commentaires (blocs JSDoc et commentaires inline) doivent être rédigés en **français** :
 - Chaque **logique non triviale** (calcul, transformation de données, gestion d'erreur, séquencement asynchrone, contournement) doit être expliquée par un commentaire inline `//` placé juste au-dessus ou à droite de l'instruction concernée.
 - Les commentaires expriment à la fois le **quoi** et le **pourquoi** :
   - le **quoi**, à haut niveau : un commentaire placé au-dessus de chaque bloc de code (ou groupe d'instructions logiquement liées) décrit ce que fait ce bloc, afin de comprendre en une lecture rapide l'articulation générale du code et l'enchaînement des étapes ;
@@ -417,7 +424,7 @@ Locaux, rapides. Couvrent le parsing HTML/JSON et l'injection DOM à partir des 
 
 #### 5.1.4 Tests E2E (Playwright)
 
-Parcourent Fourmizzz dans des navigateurs réels, sur l'ensemble des navigateurs supportés (desktop et smartphone) : chargement du socle, `userScripts`, `browserAPI`, `chrome.storage`, bridge RPC (`postMessage` ↔ `background.js`), cache, et interactions complètes sur chaque page et boîte (navigation, clics, soumission de formulaires ; boîte du dock, boîte C+ [`ComptePlus`](../js/class/boite/ComptePlus.js), boîte radar [`Radar`](../js/class/boite/Radar.js)). Les mutations sensibles ou non réversibles sont interceptées via `page.route()` pour valider leur payload avant blocage/simulation. Utilise un compte de test dédié avec session persistée (`storageState.json` gitignoré) ; les réponses reçues alimentent [`tests/.live-cache/`](../tests/.live-cache/), sur lequel il faut relancer les tests d'analyse/DOM ([5.1.3](#513-tests-danalyse-et-dintégration-dom-jsdom)) après chaque exécution.
+Parcourent Fourmizzz dans des navigateurs réels, sur l'ensemble des navigateurs supportés (desktop et smartphone) : chargement du socle, `userScripts`, [`browserAPI`](../js/browserAPI.js), `chrome.storage`, bridge RPC (`postMessage` ↔ [`background.js`](../js/background.js)), cache, et interactions complètes sur chaque page et boîte (navigation, clics, soumission de formulaires ; boîte du dock, boîte C+ [`BoiteComptePlus`](../js/class/autre/ComptePlus.js), boîte radar [`BoiteRadar`](../js/class/autre/Radar.js)). Les mutations sensibles ou non réversibles sont interceptées via `page.route()` pour valider leur payload avant blocage/simulation. Utilise un compte de test dédié avec session persistée (`storageState.json` gitignoré) ; les réponses reçues alimentent [`tests/.live-cache/`](../tests/.live-cache/), sur lequel il faut relancer les tests d'analyse/DOM ([5.1.3](#513-tests-danalyse-et-dintégration-dom-jsdom)) après chaque exécution.
 
 #### 5.1.5 Procédure de test sur le forum (changement de format ou altération d'objets)
 

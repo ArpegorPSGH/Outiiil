@@ -9,15 +9,17 @@
 * @class ProfilUtilisateur
 */
 Utils.register(class ProfilUtilisateur {
+    /**
+    * Préférence de l'utilisateur.
+    *
+    * @private
+    * @type {Object}
+    */
+    _parametre = {};
+    /**
+     * Construit le profil utilisateur avec ses paramètres par défaut.
+     */
     constructor() {
-        /**
-        * Préférence de l'utilisateur.
-        *
-        * @private
-        * @property _parametre
-        * @type Object
-        */
-        this._parametre = {};
         // parametres style des boites
         this._parametre["couleur1"] = new ParametreUI("couleur1", "Couleur de fond", "color", "#d7c384");
         this._parametre["couleur2"] = new ParametreUI("couleur2", "Couleur secondaire", "color", "#c9ad63");
@@ -63,8 +65,7 @@ Utils.register(class ProfilUtilisateur {
     /**
     * Renvoie les paramètres de l'utilisateur.
     *
-    * @method parametre
-    * @return {Object} les paramètres format JSON.
+    * @returns {Object} Les paramètres format JSON.
     */
     get parametre() {
         return this._parametre;
@@ -73,8 +74,7 @@ Utils.register(class ProfilUtilisateur {
     /**
     * Charge les paramètres de l'utilisateur depuis localStorage.
     *
-    * @method getParametre
-    * @return {ProfilUtilisateur} L'instance de ProfilUtilisateur.
+    * @returns {ProfilUtilisateur} L'instance de ProfilUtilisateur.
     */
     getParametre() {
         let data = JSON.parse(localStorage.getItem("outiiil_parametre")) || {};
@@ -91,7 +91,6 @@ Utils.register(class ProfilUtilisateur {
     /**
     * Sauvegarde les paramètres de l'utilisateur dans localStorage.
     *
-    * @method sauvegarderParametres
     */
     sauvegarderParametres() {
         let paramsToSave = {};

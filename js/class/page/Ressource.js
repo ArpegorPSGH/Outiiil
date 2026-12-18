@@ -1,53 +1,78 @@
 /*
  * Ressource.js
- * Hraesvelg
+ * Page d'extension pour /Ressources.php (lanceur de chasses, boutons max et suivi Compte+).
  **********************************************************************/
 
 /**
-* Classe de fonction pour la page /Ressource.php.
-*
-* @class Ressources
-* @extends Page
-*/
+ * Classe de page pour `/Ressources.php`.
+ * Ajoute un lanceur de chasses interactif avec simulation, ainsi que les boutons d'affectation
+ * rapide, l'affectation automatique des ouvrières et le suivi des chasses sans Compte+.
+ *
+ * @class Ressource
+ * @extends Page
+ */
 Utils.register(class Ressource extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {string}
+     */
     static URIs = "/Ressources.php";
 
-
+    /**
+     * Liste ordonnée des fonctionnalités locales exécutées au chargement de la page.
+     *
+     * @static
+     * @type {Array<Function>}
+     */
     static FONCTIONNALITES = [
         this.prototype.initData,
         this.prototype.lanceur,
-        this.prototype.plus,
+        this.prototype.plus
     ];
 
-    constructor() {
-        super();
-        /**
-        * Nombre de chasse restante
-        */
-        this._nbChasse = 0;
-        /**
-        * Armée du joueur pour envoyer des chasses
-        */
-        this._armee = null;
-    }
     /**
-    *
-    */
+     * Nombre de chasses encore lançables compte tenu de la recherche et des chasses en cours.
+     *
+     * @protected
+     * @type {number}
+     */
+    _nbChasse = 0;
+    /**
+     * Armée du joueur utilisée pour simuler et envoyer les chasses.
+     *
+     * @protected
+     * @type {Armee|null}
+     */
+    _armee = null;
+
+    /**
+     * Charge les recherches et l'armée du joueur afin de calculer le nombre de chasses restantes.
+     *
+     * @async
+     * @returns {Promise<void>}
+     */
     async initData() {
         const recherches = await monProfilJoueur.lire('Niveaux Recherches');
         this._nbChasse = recherches[5] + 2 - $j("#boite_tdc").text().split(/- Vos chasseuses vont conquérir/g).length;
         this._armee = await monProfilJoueur.lire('Armée');
     }
+
     /**
-    * Formulaire de lancement pour les chasses.
-    *
-    * @method lanceur
-    */
+     * Injecte le formulaire interactif du lanceur de chasses et câble sa simulation
+     * ainsi que l'envoi échelonné des chasses.
+     *
+     * @async
+     * @returns {Promise<Ressource|undefined>} Instance courante pour le chaînage, ou `undefined` si `#boite_tdc` est absent.
+     */
     async lanceur() {
         if (!$j("#boite_tdc").length) {
-            console.error("[Ressources] Element #boite_tdc introuvable.");
+            console.error("[Ressource] Element #boite_tdc introuvable.");
             return;
         }
+
+        // Insertion du panneau de paramétrage, du tableau de simulation et du récapitulatif
         $j("#boite_tdc").after(`<br/><div id='o_prepaChasse' class='boite_amelioration simulateur centre'><h2>Lanceur de Chasses</h2>
             <table id='o_lanceurChasse' class='o_maxWidth o_marginT15' cellspacing=0>
 			<tr class='ligne_paire'><td>Terrain à l'arrivée</td><td><input value='${Utils.terrain > 1000000 ? 1000000 : Utils.terrain}' size='21' id='o_chasseTDCDep'/></td><td></td></tr>
@@ -70,6 +95,7 @@ Utils.register(class Ressource extends Page {
 			<tr><td>Difficulté</td><td>:</td><td id='o_chasseRefDiff'></td></tr>
 			<tr class='ligne_paire'><td>Perte estimé</td><td>:</td><td id='o_chassePerte'></td></tr>
 			</table></div>`);
+        // Initialisation des spinners et ajustement des listes déroulantes
         $j("#o_chasseTDCDep").spinner({ min: 0, numberFormat: "i" });
         $j("#o_chasseJSN").spinner({ min: 0, max: this._armee.nbrJSN, numberFormat: "i" });
         $j("#o_chasseTDCRep").spinner({ min: 1, numberFormat: "i", disabled: true });
@@ -77,14 +103,18 @@ Utils.register(class Ressource extends Page {
         $j("#o_chasseDiff, #o_chasseInt").outerWidth($j("#o_chasseTDCDep").parent().width() + 4);
         $j("#o_chasseDiff, #o_chasseInt").outerHeight($j("#o_chasseTDCDep").parent().height());
         $j("#o_chasseDiff").css("color", "green");
-        // Completion des valeurs
+
+        // Calcul initial de la répartition et du récapitulatif
         await this.#preparerChasse();
-        // Event
+
+        // Écouteurs de recalcul dynamique des paramètres de chasse
+        /** @sequence Saisir les paramètres de chasse et recalculer le plan de chasse */
         $j("#o_chasseTDCDep, #o_chasseNbr, #o_chasseTDCRep").on("input spin", async (e, ui) => {
             let nombre = ui ? ui.value : $j(e.currentTarget).spinner("value");
             $j(e.currentTarget).spinner("value", nombre);
             await this.#preparerChasse();
         });
+        /** @sequence Activer ou désactiver le calcul automatique du nombre de chasses */
         $j("#o_chasseNbrAuto").click(async (e) => {
             if (!$j(e.currentTarget).is(':checked'))
                 $j("#o_chasseNbr").spinner("enable");
@@ -93,6 +123,7 @@ Utils.register(class Ressource extends Page {
                 await this.#preparerChasse();
             }
         });
+        /** @sequence Activer ou désactiver le calcul automatique du terrain de chasse */
         $j("#o_chasseTDCRepAuto").click(async (e) => {
             if (!$j(e.currentTarget).is(':checked'))
                 $j("#o_chasseTDCRep").spinner("enable");
@@ -101,6 +132,7 @@ Utils.register(class Ressource extends Page {
                 await this.#preparerChasse();
             }
         });
+        /** @sequence Saisir la différence de terrain et recalculer le plan de chasse */
         $j("#o_chasseDiff").change(async (e) => {
             let value = parseFloat(e.currentTarget.value);
             switch (true) {
@@ -119,14 +151,17 @@ Utils.register(class Ressource extends Page {
             }
             await this.#preparerChasse();
         });
+        /** @sequence Saisir le nombre de jets de sonde et recalculer la chasse */
         $j("#o_chasseJSN").on("input spin", async (e, ui) => {
             let nombre = ui ? ui.value : $j(e.currentTarget).spinner("value");
             $j(e.currentTarget).spinner("value", nombre);
             this._armee.setJSN(nombre);
             await this.#preparerChasse();
         });
-        // Lancement des chasses
-        $j("#o_chasseEnvoyer").click((e) => {
+
+        // Récupération du jeton anti-CSRF sur AcquerirTerrain.php puis envoi des chasses
+        /** @sequence Lancer les chasses calculées */
+        $j("#o_chasseEnvoyer").click(() => {
             if (this._armee.getSommeUnite()) {
                 let terrainChasse = $j("#o_chasseTDCRep").spinner("value"), nbChasse = $j("#o_chasseNbr").spinner("value"), intervalle = $j("#o_chasseInt").val() * 1000;
                 $j.ajax({ url: "https://" + Utils.serveur + ".fourmizzz.fr/AcquerirTerrain.php" }).then((data) => {
@@ -139,12 +174,14 @@ Utils.register(class Ressource extends Page {
         });
         return this;
     }
+
     /**
-    * Calcule les données de la chasse en fonction des valeurs souhaitées par le joueur.
-    *
-    * @private
-    * @method #preparerChasse
-    */
+     * Calcule la répartition des chasses selon les paramètres saisis et met à jour l'affichage.
+     *
+     * @private
+     * @async
+     * @returns {Promise<void>}
+     */
     async #preparerChasse() {
         let tdcDep = $j("#o_chasseTDCDep").spinner("value"),
             diffChasse = $j("#o_chasseDiff").val(),
@@ -152,20 +189,21 @@ Utils.register(class Ressource extends Page {
             fixNB = nbChasse && !$j("#o_chasseNbrAuto").is(':checked') ? nbChasse : 0,
             terrainChasse = $j("#o_chasseTDCRep").spinner("value"),
             fixHF = terrainChasse && !$j("#o_chasseTDCRepAuto").is(':checked') ? terrainChasse : 0;
-        // Si une chasse peut être calculer
+
+        // Simulation et rafraîchissement des tableaux uniquement si un terrain de départ est renseigné
         if (tdcDep) {
             let simu = await this._armee.simulerChasse(tdcDep, nbChasse, terrainChasse, diffChasse, fixNB, fixHF, this._nbChasse);
             this.#majSimulation(simu.repartition);
             await this.#majRecapitulatif(simu.nbChasse, simu.terrainChasse, simu.ratio, simu.ratioRef, simu.iTabPerte);
         }
     }
+
     /**
-    * Affiche la répartition des unités pour les chasses.
-    *
-    * @private
-    * @method #majSimulation
-    * @param {Array} repartition
-    */
+     * Met à jour le tableau affichant la répartition des unités par chasse simulée.
+     *
+     * @private
+     * @param {Array<Array<number>>} repartition - Quantités d'unités affectées à chaque chasse.
+     */
     #majSimulation(repartition) {
         let simulation = `<tr class='gras'><td>Chasse</td>
             ${this._armee.unite[1] ? "<td>JSN</td>" : ""}
@@ -191,17 +229,19 @@ Utils.register(class Ressource extends Page {
         $j("#o_simulationChasse").html(simulation);
         $j("#o_simulationChasse tr:even").addClass("ligne_paire");
     }
+
     /**
-    * Affiche le compte rendu de la simulation.
-    *
-    * @private
-    * @method #majRecapitulatif
-    * @param {Integer} nbChasse
-    * @param {Integer} terrainChasse
-    * @param {Float} ratio
-    * @param {Float} ratioRef
-    * @param {Array} iTabPerte
-    */
+     * Met à jour le tableau récapitulatif de la simulation (durée, retour, rentabilité et pertes).
+     *
+     * @private
+     * @async
+     * @param {number} nbChasse - Nombre de chasses planifiées.
+     * @param {number} terrainChasse - Surface conquise par chasse.
+     * @param {number} ratio - Ratio attaque/difficulté effectif.
+     * @param {number} ratioRef - Ratio de référence sélectionné.
+     * @param {{AVG: number, MAX: number}} iTabPerte - Pertes moyennes et maximales estimées en JSN.
+     * @returns {Promise<void>}
+     */
     async #majRecapitulatif(nbChasse, terrainChasse, ratio, ratioRef, iTabPerte) {
         let recherches = await monProfilJoueur.lire('Niveaux Recherches');
         $j("#o_chasseTotal").html(nbChasse + " x " + numeral(terrainChasse).format() + " = <span class='green'>" + numeral(nbChasse * terrainChasse).format() + "</span> cm²");
@@ -212,32 +252,38 @@ Utils.register(class Ressource extends Page {
         $j("#o_chasseRefDiff").text(ratio.toFixed(1) + " ~ " + ratioRef);
         $j("#o_chassePerte").text(numeral(Math.round(iTabPerte["AVG"])).format() + " JSN (max : " + numeral(Math.round(iTabPerte["MAX"])).format() + ")");
     }
+
     /**
-    * Ajoute les boutons "max", sauvegarde la chasse en cours.
-    *
-    * @method plus
-    */
+     * Ajoute les boutons d'affectation "max", les dates de retour et le suivi des chasses
+     * ainsi que la préférence d'affectation automatique des ouvrières lorsque Compte+ est inactif.
+     */
     plus() {
         if (Utils.comptePlus) return;
-        // Ajout des boutons pour l'affectation max
+
+        // Ajout des raccourcis pour affecter le maximum d'ouvrières
         $j("#RecolteNourriture").after("<a title='Affecter un maximum d’ouvrière à la nourriture' class='button_max' onclick='javascript:maxNourriture();' href='#max'><img class='o_vAlign' width='23' height='23' src='images/bouton/fleche_haut.gif'/></a>");
         $j("#RecolteMateriaux").after("<a title='Affecter un maximum d’ouvrière aux matériaux' class='button_max' onclick='javascript:maxMateriaux();' href='#max'><img class='o_vAlign' width='23' height='23' src='images/bouton/fleche_haut.gif'/></a>");
-        // Affichage du retour des chasses
-        let listeChasse = new Array();
+
+        // Extraction et affichage de la date de retour des chasses en cours
+        let listeChasse = [];
         $j("span[id^=chasse_]").each((i, elt) => {
             listeChasse.push({ quantite: numeral($j(elt).parent().text().split("conquérir")[1].split("cm²")[0]).value(), exp: moment().add($j(elt).parent().next().text().split("reste(")[1].split(",")[0], 's') });
             $j(elt).parent().next().after("<span class='small'> Retour le " + Utils.roundMinute($j(elt).parent().next().text().split(",")[0].split("(")[1]).format("D MMM YYYY à HH[h]mm") + "</span>");
         });
-        // Sauvegarde de la chasse en cours
+
+        // Sauvegarde des chasses en cours dans la boîte Compte+
         this.#saveChasse(listeChasse);
+
+        // Injection du sélecteur de préférence d'affectation automatique des ouvrières
         let affection = parseInt(monProfilUtilisateur.parametre["affectationRessource"].valeur);
-        // Ajout de la pref pour l'affectation auto
         $j("#ChangeRessource").parent().parent().before(`<tr>
             <td><span class="text"><img src="images/icone/favicon.gif" height="16"> Affectation des ouvrières lors de la consultation de la page : </span></td>
             <td style="white-space:nowrap;"><label><input type="radio" name="choixOuvriere" value="nourriture" ${affection == 2 ? 'checked="checked"' : ''}><img alt="nourritures" src="images/icone/icone_pomme.png" height="18" title="Nourriture"></label>
             <label><input type="radio" name="choixOuvriere" value="materiaux" ${affection == 1 ? 'checked="checked"' : ''}> <img alt="materiaux" src="images/icone/icone_bois.png" height="17" title="Materiaux"></label>
             <label><input type="radio" name="choixOuvriere" value="rien" ${affection == 0 ? 'checked="checked"' : ''}> <img alt="rien" src="http:images/croix.gif" height="23" title="Pas d'affectation automatique"></label>
         </td></tr>`);
+
+        /** @sequence Choisir l'affectation automatique des ouvrières et la sauvegarder */
         $j("input[name=choixOuvriere]").change(() => {
             switch ($j("input[name=choixOuvriere]:checked").val()) {
                 case "nourriture":
@@ -253,17 +299,18 @@ Utils.register(class Ressource extends Page {
             monProfilUtilisateur.parametre["affectationRessource"].sauvegarde();
             return false;
         });
-        // Affectation des ouvriéres inutilisé si on a la pref
+
+        // Affectation automatique des ouvrières inactives selon la préférence enregistrée
         if (affection) {
-            let RecolteMateriaux = numeral($j("#RecolteMateriaux").val()).value(), RecolteNourriture = numeral($j("#RecolteNourriture").val()).value();
-            // si on ne couvre pas le terrain et qu'on a assez d'ouvriére
-            if ((RecolteMateriaux + RecolteNourriture < Utils.terrain) && (RecolteMateriaux + RecolteNourriture < Utils.ouvrieres)) {
+            let recolteMateriaux = numeral($j("#RecolteMateriaux").val()).value(), recolteNourriture = numeral($j("#RecolteNourriture").val()).value();
+            // Soumission uniquement si du terrain reste à couvrir et des ouvrières sont disponibles
+            if ((recolteMateriaux + recolteNourriture < Utils.terrain) && (recolteMateriaux + recolteNourriture < Utils.ouvrieres)) {
                 switch (affection) {
                     case 1:
-                        $j("#RecolteMateriaux").val(Math.min(Utils.ouvrieres - RecolteNourriture, Utils.terrain - RecolteNourriture));
+                        $j("#RecolteMateriaux").val(Math.min(Utils.ouvrieres - recolteNourriture, Utils.terrain - recolteNourriture));
                         break;
                     case 2:
-                        $j("#RecolteNourriture").val(Math.min(Utils.ouvrieres - RecolteMateriaux, Utils.terrain - RecolteMateriaux));
+                        $j("#RecolteNourriture").val(Math.min(Utils.ouvrieres - recolteMateriaux, Utils.terrain - recolteMateriaux));
                         break;
                     default:
                         break;
@@ -272,16 +319,18 @@ Utils.register(class Ressource extends Page {
             }
         }
     }
+
     /**
-    * Sauvegarde la chasse en cours.
-    *
-    * @private
-    * @method #saveChasse
-    */
+     * Enregistre la liste des chasses en cours dans la boîte Compte+ et rafraîchit son affichage.
+     *
+     * @private
+     * @param {Array<{quantite: number, exp: moment.Moment}>} listeChasse - Chasses en cours extraites de la page.
+     * @returns {Ressource} Instance courante pour le chaînage.
+     */
     #saveChasse(listeChasse) {
         boiteComptePlus.chasse = listeChasse;
         boiteComptePlus.startChasse = moment();
         boiteComptePlus.sauvegarder().majChasse();
         return this;
     }
-})
+});

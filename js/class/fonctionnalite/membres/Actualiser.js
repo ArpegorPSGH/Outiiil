@@ -1,21 +1,38 @@
+/**
+ * Actualiser.js
+ * Fonctionnalité d'alliance pour l'actualisation des données de l'alliance.
+ */
+/**
+ * Fonctionnalité d'alliance : Actualisation des données de l'alliance.
+ *
+ * @class Actualiser
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class Actualiser extends FonctionnaliteAlliance {
     /**
-     * @property {string[]} ABREVIATIONS_HISTORY - Historique des abréviations
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
      */
     static ABREVIATIONS_HISTORY = ['ACT'];
 
     /**
-     * @property {string} NIVEAU_DROIT_OUTIIIL_REQUIS - Niveau de droit requis pour cette fonctionnalité
+     * Niveau de droit Outiiil requis pour cette fonctionnalité.
+     * @type {string}
+     * @static
      */
     static NIVEAU_DROIT_OUTIIIL_REQUIS = 'A';
 
     /**
-     * @property {boolean} VERIFICATION_MEMBRE_REQUIS - Vérification de l'état de membre requis pour cette fonctionnalité
+     * Indique si la vérification d'appartenance à l'alliance est requise pour cette fonctionnalité.
+     * @type {boolean}
+     * @static
      */
     static VERIFICATION_MEMBRE_REQUIS = false;
 
     /**
      * Exécute la fonctionnalité.
+     * @override
      * @async
      * @returns {Promise<void>}
      */
@@ -23,6 +40,7 @@ Utils.register(class Actualiser extends FonctionnaliteAlliance {
         const dtButtonsContainer = $j("#tabMembresAlliance_wrapper .dt-buttons");
         if (dtButtonsContainer.length > 0) {
             const bouton = $j(`<a id="o_actualiserAlliance" class="dt-button" href="#"><span>Actualiser l'alliance</span></a>`);
+            /** @sequence Actualiser les données de tous les membres de l'alliance */
             bouton.onActionSecurisee('click', this, this.actualiserAlliance.bind(this));
             dtButtonsContainer.prepend(bouton);
         }
@@ -32,6 +50,7 @@ Utils.register(class Actualiser extends FonctionnaliteAlliance {
      * Gère le clic sur le bouton d'actualisation.
      * @async
      * @param {Event} e - L'événement de clic.
+     * @returns {Promise<void>}
      */
     async actualiserAlliance(e) {
         e.preventDefault();

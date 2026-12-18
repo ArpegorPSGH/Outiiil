@@ -1,28 +1,42 @@
 /*
- * Description.js
- * Hraesvelg
+ * Ennemie.js
+ * Page d'extension pour /ennemie.php (ajout des temps de trajet vers les ennemis).
  **********************************************************************/
 
 /**
-* Classe de fonction pour la page /ennemie.php.
-*
-* @class Ennemie
-* @constructor
-*/
+ * Classe de page pour `/ennemie.php`.
+ * Ajoute une colonne affichant le temps de trajet estimé vers chaque ennemi selon la vitesse d'attaque.
+ *
+ * @class Ennemie
+ * @extends Page
+ */
 Utils.register(class Ennemie extends Page {
+    /**
+     * Motif d'URL Fourmizzz ciblé par la page.
+     *
+     * @static
+     * @type {{href: string, search: string}}
+     */
     static URIs = { href: "/ennemie.php", search: "" };
 
-
+    /**
+     * Liste ordonnée des fonctionnalités locales exécutées au chargement de la page.
+     *
+     * @static
+     * @type {Array<Function>}
+     */
     static FONCTIONNALITES = [
         this.prototype.ajouterTemps
     ];
 
     /**
-     * Ajoute les temps de trajet au tableau des ennemies.
+     * Insère la colonne des temps de trajet dans le tableau des ennemis.
+     *
+     * @async
      * @returns {Promise<void>}
      */
     async ajouterTemps() {
-        // Affichage des temps de trajet
+        // Ajout de l'en-tête et calcul du trajet pour chaque ligne à partir de la distance et de la VA (indice 6)
         $j("#tabEnnemie tr:eq(0) th:eq(5)").after("<th class='centre'>Temps</th>");
         $j("#tabEnnemie tr:gt(0)").each(async (i, elt) => {
             let distance = parseInt($j(elt).find("td:eq(5)").text());

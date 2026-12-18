@@ -7,17 +7,24 @@
 * Classe de gestion du traceur des joueurs
 *
 * @class TraceurJoueur
+* @extends Traceur
 */
 Utils.register(class TraceurJoueur extends Traceur {
     /**
-    *
-    */
+     * Construit un traceur de joueur.
+     * @param {boolean} [etat=false] - Indique si le traceur est actif.
+     * @param {number} [intervalle=5] - Intervalle entre deux releves (en minutes).
+     * @param {number} [nbPage=1] - Nombre de pages a relever.
+     */
     constructor(etat = false, intervalle = 5, nbPage = 1) {
         super(0, etat, intervalle, nbPage);
     }
     /**
-    * @private
-    */
+     * Recupere le classement des joueurs depuis l'API Fourmizzz.
+     * @private
+     * @param {number} numeroPage - Numero de la page du classement.
+     * @returns {Promise<Object>} Les donnees du classement.
+     */
     #getClassement(numeroPage) {
         return $j.ajax({
             type: "get",
@@ -32,14 +39,17 @@ Utils.register(class TraceurJoueur extends Traceur {
         });
     }
     /**
-    * @private
-    */
+     * Recupere les evenements du traceur des joueurs.
+     * @private
+     * @returns {Promise<String>} Le texte des evenements.
+     */
     #getInformation() {
         return $j.get(`http://outiiil.fr/fzzz/${Utils.serveur}/event/player`);
     }
     /**
-    *
-    */
+     * Met a jour les donnees du traceur des joueurs et enregistre-les.
+     * @returns {TraceurJoueur} L'instance.
+     */
     tracer() {
         // si le traceur est actif
         if (this._etat) {
@@ -84,8 +94,10 @@ Utils.register(class TraceurJoueur extends Traceur {
         return this;
     }
     /**
-    *
-    */
+     * Affiche le tableau d'informations des joueurs du traceur.
+     * @param {String} id - Identifiant de l'element cible.
+     * @returns {TraceurJoueur} L'instance.
+     */
     afficher(id) {
         $j(id).append(`<table id='o_infosTraceurJoueur'><thead style="background-color:${monProfilUtilisateur.parametre["couleur2"].valeur}"><tr><th>Date</th><th>Pseudo</th><th>Evènement</th></tr></thead></table>`);
         $j("#o_infosTraceurJoueur").DataTable({

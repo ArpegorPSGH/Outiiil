@@ -11,7 +11,8 @@ Génère la documentation HTML statique + dynamique d'Outiiil.
      pour des builds locaux quasi instantanés.
 
 Usage :
-  python scripts/build_docs.py [--full] [--max-depth 3] [--output DIR] [--clean] [--strict]
+  python scripts/build_docs.py [--full] [--max-depth 3] [--output DIR] [--clean]
+                               [--strict] [--verbose] [--doc-url URL]
 """
 
 import argparse
@@ -72,6 +73,7 @@ def check_dependencies():
 
 
 def _file_sha256(path):
+    """Retourne l'empreinte SHA-256 du fichier, ou None s'il n'existe pas."""
     if not os.path.exists(path):
         return None
     with open(path, "rb") as f:
@@ -79,7 +81,20 @@ def _file_sha256(path):
 
 
 def build_docs(full=False, max_depth=3, output_dir=None, clean=False, strict=False, verbose=False, doc_url=None):
-    """Exécute l'extraction AST puis la génération du site MkDocs."""
+    """Exécute l'extraction AST puis la génération du site MkDocs.
+
+    Args:
+        full (bool): Force une ré-analyse AST et un build MkDocs sans --dirty.
+        max_depth (int): Profondeur maximale d'expansion des diagrammes de flux.
+        output_dir (str | None): Dossier de sortie HTML (None = .doc_build/site).
+        clean (bool): Supprime .doc_cache/ et .doc_build/ avant de reconstruire.
+        strict (bool): Active le mode strict de MkDocs.
+        verbose (bool): Affiche davantage de détails lors de l'extraction.
+        doc_url (str | None): URL de base de la doc en ligne (None = URL par défaut).
+
+    Returns:
+        str: Chemin absolu du site généré.
+    """
     check_dependencies()
 
     if clean:
@@ -145,6 +160,7 @@ def build_docs(full=False, max_depth=3, output_dir=None, clean=False, strict=Fal
 
 
 def main():
+    """Point d'entrée CLI : analyse les arguments et lance la génération du site."""
     parser = argparse.ArgumentParser(
         description="Génère la documentation statique et dynamique d'Outiiil (MkDocs Material + Mermaid)."
     )

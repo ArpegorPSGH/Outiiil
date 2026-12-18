@@ -1,9 +1,22 @@
+// AccesForum.js - Couche d'accès bas niveau au forum Fourmizzz via requêtes XAJAX.
+
+/**
+ * Couche d'accès bas niveau au forum d'alliance Fourmizzz (sections, sujets et messages) via XAJAX.
+ *
+ * @class AccesForum
+ */
 Utils.register(class AccesForum {
 
+    // --- Gestion des sections ---
+
     /**
-    * Crée une section forum.
-    * @private
-    */
+     * Envoie la requête XAJAX de création d'une section forum.
+     *
+     * @static
+     * @param {string} nomSection - Le nom de la section à créer.
+     * @returns {Promise<*>} La réponse XML/HTML brute de la requête AJAX.
+     * @private
+     */
     static #creerSection(nomSection) {
         return $j.ajax({
             type: "post",
@@ -17,17 +30,22 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Crée une section et retourne son ID.
+     * Crée une section sur le forum et retourne son identifiant.
+     *
+     * @static
      * @async
-     * @param {string} nomSection Le nom de la section à créer.
-     * @returns {Promise<number|null>} Une promesse qui résout avec l'ID de la section créée (null si non trouvé).
+     * @param {string} nomSection - Le nom de la section à créer.
+     * @returns {Promise<number|null>} L'ID de la section créée, ou null si introuvable dans la réponse.
+     * @throws {Error} En cas d'échec de la requête réseau.
      */
     static async creerSectionEtRetournerId(nomSection) {
         try {
             const data = await AccesForum.#creerSection(nomSection);
+            // La deuxième commande XAJAX (<cmd>) contient le HTML actualisé de la liste des sections
             const response = $j("<div/>").append($j(data).find("cmd:eq(1)").html());
             const elementSection = response.find(`input[value='${nomSection}']`);
 
+            // Extraction de l'ID numérique depuis l'attribut id du conteneur parent de l'input
             if (elementSection.length) {
                 const idCat = elementSection.parent().attr("id").match(/\d+/)[0];
                 return parseInt(idCat, 10);
@@ -42,8 +60,15 @@ Utils.register(class AccesForum {
     }
 
     /**
-    * Modifie une section forum.
-    */
+     * Modifie le nom et la visibilité d'une section forum existante.
+     *
+     * @static
+     * @param {number} id - L'ID de la section à modifier.
+     * @param {string} nomSection - Le nouveau nom de la section.
+     * @param {string} [categorie="cache"] - La visibilité cible ('cache', 'important' ou 'normal').
+     * @returns {Promise<*>} La réponse de la requête AJAX.
+     * @throws {Error} En cas d'échec de la requête réseau.
+     */
     static modifierSection(id, nomSection, categorie = "cache") {
         return $j.ajax({
             type: "post",
@@ -60,9 +85,14 @@ Utils.register(class AccesForum {
     }
 
     /**
-    * Consulte une section du forum.
-    * @private
-    */
+     * Consulte une section du forum via XAJAX et retourne la réponse brute.
+     *
+     * @static
+     * @param {number} id - L'ID de la section à consulter.
+     * @returns {Promise<*>} La réponse XML/HTML brute de la requête AJAX.
+     * @throws {Error} En cas d'échec ou de timeout de la requête.
+     * @private
+     */
     static #consulterSection(id) {
         const timerName = `consulterSection-${id}`;
         // console.time(timerName);
@@ -74,32 +104,36 @@ Utils.register(class AccesForum {
                 "xajaxargs[]": id,
                 "xajaxr": moment().valueOf()
             },
-            timeout: 10000 // Ajout d'un timeout de 10 secondes
-        }).then(data => {
             // console.timeEnd(timerName);
-            return data;
+            // Timeout explicite pour éviter qu'un appel forum bloqué ne fige les chargements parallèles
+            timeout: 10000
         }).catch(error => {
             if (error.statusText === "timeout") {
                 console.error(`[AccesForum] consulterSection échec pour ID: ${id}. Erreur: Timeout de la requête.`);
             } else {
                 console.error(`[AccesForum] consulterSection échec pour ID: ${id}. Erreur (status: ${error?.status}, statusText: ${error?.statusText}):`, error);
             }
-            // console.timeEnd(timerName);
-            throw error; // Rejeter l'erreur pour qu'elle soit gérée par l'appelant
+            // console.timeEnd(timerName); 
+            // Propager l'erreur pour permettre à l'appelant de la traiter
+            throw error;
         });
     }
 
     /**
-    * Récupère tous les sujets d'une section ainsi que le titre de la section.
-    * @async
-    * @param {Number} idSection L'ID de la section à consulter.
-    * @returns {Promise<{sujets: Array<{id: Number, titre: String}>, titreSection: String|null}>}
-    */
+     * Récupère tous les sujets d'une section ainsi que le titre de cette section.
+     *
+     * @static
+     * @async
+     * @param {number} idSection - L'ID de la section à consulter.
+     * @returns {Promise<{sujets: Array<{id: number, titre: string}>, titreSection: string|null}>} La liste des sujets et le titre de la section.
+     * @throws {Error} En cas d'échec de la requête réseau.
+     */
     static async recupererSujetsSection(idSection) {
         try {
             const dataSection = await AccesForum.#consulterSection(idSection);
             const responseSection = $j(dataSection).find("cmd:eq(1)").text();
 
+            // Si l'utilisateur n'a pas les droits sur la section, retourner un résultat vide sans lever d'exception
             if (responseSection.includes("Vous n'avez pas accès à ce forum.")) {
                 console.error(`[AccesForum][recupererSujetsSection] Accès refusé à la section forum ID: ${idSection}. Retourne une liste vide.`);
                 return { sujets: [], titreSection: null };
@@ -111,15 +145,14 @@ Utils.register(class AccesForum {
             const sectionTitleElement = htmlDoc.find('table.tab_triable tr.alt th:nth-child(2) span:first-child');
             const titreSection = sectionTitleElement.length ? sectionTitleElement.text().trim() : null;
 
+            // Parcours des lignes de sujets (la première ligne étant l'en-tête du tableau)
             const sujetElements = htmlDoc.find("#form_cat tr:gt(0)");
             const sujets = [];
 
             sujetElements.each((i, elt) => {
                 const titreSujet = $j(elt).find("td:eq(1)").text();
-                const dateDerniereActiviteText = $j(elt).find("td:eq(2)").text().trim();
-                const dateMatch = dateDerniereActiviteText.match(/.*?(\d+[ \u00A0]+[a-zA-Z\u00C0-\u017F]+\.?[ \u00A0]+à[ \u00A0]*\d+h\d+)/);
-                const datePartToParse = dateMatch ? dateMatch[1] : '';
                 let id = null;
+                // L'ID du sujet est embarqué dans l'appel JS de l'attribut onclick du lien
                 const onclickAttr = $j(elt).find("a.topic_forum").attr("onclick");
                 if (onclickAttr) {
                     const match = onclickAttr.match(/\d+/);
@@ -145,10 +178,19 @@ Utils.register(class AccesForum {
         }
     }
 
+    // --- Gestion des sujets ---
+
     /**
-    * Crée un sujet.
-    * @private
-    */
+     * Envoie la requête XAJAX de création d'un sujet dans une section.
+     *
+     * @static
+     * @param {number|string} id - L'ID de la section cible.
+     * @param {string} nomSujet - Le titre du sujet à créer.
+     * @param {string} [contenu=" "] - Le contenu du premier message.
+     * @param {string} [type="normal"] - Le type de sujet ('normal', 'important', etc.).
+     * @returns {Promise<*>} La réponse XML/HTML brute de la requête AJAX.
+     * @private
+     */
     static #creerSujet(id, nomSujet, contenu = " ", type = "normal") {
         return $j.ajax({
             type: "post",
@@ -162,13 +204,16 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Crée un sujet et retourne son ID.
+     * Crée un sujet dans une section et retourne son identifiant.
+     *
+     * @static
      * @async
-     * @param {string} nomSujet - Nom du sujet.
-     * @param {string} contenu - Contenu du premier message.
-     * @param {number|string} id - L'ID de la section.
-     * @param {string} [type="normal"] Le type de sujet.
-     * @returns {Promise<number|null>} Une promesse qui résout avec l'ID du sujet créé (null si non trouvé).
+     * @param {number|string} id - L'ID de la section cible.
+     * @param {string} nomSujet - Le titre du sujet.
+     * @param {string} [contenu=" "] - Le contenu du premier message.
+     * @param {string} [type="normal"] - Le type de sujet.
+     * @returns {Promise<number|null>} L'ID du sujet créé, ou null si non trouvé ou accès refusé.
+     * @throws {Error} En cas d'échec de la requête réseau.
      */
     static async creerSujetEtRetournerId(id, nomSujet, contenu = " ", type = "normal") {
         try {
@@ -180,19 +225,21 @@ Utils.register(class AccesForum {
                 return null;
             }
 
+            // Recherche du sujet nouvellement créé dans le HTML de la section retourné par le serveur
             const sujetElements = $j("<div/>").append(response).find("#form_cat tr:gt(0)");
             let idSujet = null;
 
             sujetElements.each((i, elt) => {
                 const titreSujet = $j(elt).find("td:eq(1)").text();
-                // Use startsWith for a more robust comparison
+                // Utilisation de startsWith pour tolérer d'éventuels suffixes ajoutés à l'affichage (ex: pagination)
                 if (titreSujet.startsWith(nomSujet)) {
                     const onclickAttr = $j(elt).find("a.topic_forum").attr("onclick");
                     if (onclickAttr) {
                         const match = onclickAttr.match(/\d+/);
                         if (match) {
                             idSujet = parseInt(match[0], 10);
-                            return false; // break loop
+                            // Interruption de la boucle jQuery .each dès que le sujet est trouvé
+                            return false;
                         }
                     }
                 }
@@ -210,10 +257,15 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Modifie un sujet.
-     * @param {string} nomSujet - Nom du sujet.
-     * @param {string} contenu - Contenu.
-     * @param {number} idSujet - ID du sujet.
+     * Modifie le titre et le premier message d'un sujet existant.
+     *
+     * @static
+     * @async
+     * @param {number} idSujet - L'ID du sujet à modifier.
+     * @param {string} nomSujet - Le nouveau titre du sujet.
+     * @param {string} [contenu=" "] - Le nouveau contenu du premier message.
+     * @returns {Promise<*>} La réponse de la requête AJAX.
+     * @throws {Error} En cas d'échec de la requête réseau.
      */
     static async modifierSujet(idSujet, nomSujet, contenu = " ") {
         return $j.ajax({
@@ -231,10 +283,12 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Consulte un sujet et retourne le contenu HTML brut.
+     * Consulte un sujet via XAJAX et retourne la réponse brute.
+     *
+     * @static
+     * @param {number} id - L'ID du sujet à consulter.
+     * @returns {Promise<*>} La réponse XML/HTML brute du sujet.
      * @private
-     * @param {Number} id L'ID du sujet.
-     * @returns {Promise<String>} Une promesse qui résout avec le contenu HTML brut du sujet.
      */
     static #consulterSujet(id) {
         const timerName = `#consulterSujet-${id}`;
@@ -253,10 +307,13 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Consulte un sujet et retourne une liste d'objets message, incluant le contenu et l'ID de chaque message, ainsi que l'ID de la section courante.
+     * Consulte un sujet et retourne son titre ainsi que la liste de ses messages avec leurs identifiants.
+     *
+     * @static
      * @async
-     * @param {Number} idSujet L'ID du sujet à consulter.
-     * @returns {Promise<{idSection: Number, titre: String, messages: Array<{id: Number, contenu: String}>}>} Une promesse qui résout avec un objet contenant l'ID de la section, le titre du sujet et un tableau d'objets message.
+     * @param {number} idSujet - L'ID du sujet à consulter.
+     * @returns {Promise<{titre: string|null, messages: Array<{id: number|null, contenu: string}>|null}>} Le titre et les messages du sujet (valeurs null si accès refusé).
+     * @throws {Error} En cas d'échec de la requête réseau.
      */
     static async consulterSujetAvecMessagesEtIds(idSujet) {
         try {
@@ -268,6 +325,7 @@ Utils.register(class AccesForum {
                 return { titre: null, messages: null };
             }
 
+            // Parsing du HTML retourné pour extraire le titre et chaque bloc de message
             const sujetHtml = $j("<div/>").append(response);
             const titre = sujetHtml.find("h2").text();
             const messageElements = sujetHtml.find(".messageForum");
@@ -280,6 +338,7 @@ Utils.register(class AccesForum {
                     return true;
                 }
 
+                // Extraction de l'ID du message via le lien d'édition xajax_editMessage(id)
                 const editLink = $j(elt).find("a[onclick*='xajax_editMessage']");
                 let messageId = null;
 
@@ -301,11 +360,14 @@ Utils.register(class AccesForum {
 
     /**
      * Transfère un sujet existant vers une nouvelle section du forum.
+     *
+     * @static
      * @async
-     * @param {Number} idSujet - ID du sujet.
-     * @param {Number} idSectionDestination - ID de la section de destination.
-     * @param {Number} idSectionSource - ID de la section de source.
-     * @returns {Promise<Boolean>} Une promesse qui résout avec true en cas de succès, false en cas d'échec.
+     * @param {number} idSujet - L'ID du sujet à déplacer.
+     * @param {number} idSectionDestination - L'ID de la section de destination.
+     * @param {number} idSectionSource - L'ID de la section d'origine.
+     * @returns {Promise<boolean>} True si la requête de transfert a été déclenchée sans erreur.
+     * @throws {Error} En cas d'erreur lors du déclenchement du transfert.
      */
     static async transfererSujet(idSujet, idSectionDestination, idSectionSource) {
         try {
@@ -329,11 +391,14 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Supprime un sujet du forum.
+     * Supprime un sujet du forum et vérifie son absence dans la réponse serveur.
+     *
      * @static
+     * @async
      * @param {number} idSujet - L'ID du sujet à supprimer.
-     * @param {number} idSection - L'ID de la section.
-     * @returns {Promise<any>}
+     * @param {number} idSection - L'ID de la section contenant le sujet.
+     * @returns {Promise<*>} La réponse brute de la requête de suppression.
+     * @throws {Error} Si le sujet est toujours présent après suppression ou en cas d'erreur réseau.
      */
     static async supprimerSujet(idSujet, idSection) {
         try {
@@ -350,6 +415,7 @@ Utils.register(class AccesForum {
                 }
             });
 
+            // Normalisation de la réponse XML/texte pour contrôler que le sujet n'y figure plus
             let responseText = "";
             if (data) {
                 if (typeof data === "string") {
@@ -359,6 +425,7 @@ Utils.register(class AccesForum {
                 }
             }
 
+            // Fourmizzz peut retourner HTTP 200 même si la suppression échoue : vérifier l'absence du lien sujet dans la réponse
             if (responseText.includes(`xajax_callGetTopic(${idSujet})`) || responseText.includes(`xajax_callGetTopic('${idSujet}')`)) {
                 throw new Error(`Le sujet ID ${idSujet} est toujours présent dans la réponse du forum après suppression.`);
             }
@@ -370,10 +437,17 @@ Utils.register(class AccesForum {
         }
     }
 
+    // --- Gestion des messages ---
+
     /**
-    @private
-    * Envoie un message.
-    */
+     * Envoie la requête XAJAX d'ajout d'un message dans un sujet.
+     *
+     * @static
+     * @param {number} idSujet - L'ID du sujet cible.
+     * @param {string} message - Le contenu du message à envoyer.
+     * @returns {Promise<*>} La réponse XML/HTML brute de la requête AJAX.
+     * @private
+     */
     static #envoyerMessage(idSujet, message) {
         return $j.ajax({
             type: "post",
@@ -387,11 +461,14 @@ Utils.register(class AccesForum {
     }
 
     /**
-     * Envoie un message dans un sujet et retourne l'ID du nouveau message.
+     * Envoie un message dans un sujet et retourne l'ID du nouveau message créé.
+     *
+     * @static
      * @async
-     * @param {number} idSujet - ID du sujet.
-     * @param {string} message - Le message à envoyer.
-     * @returns {Promise<number|null>} Une promesse qui résout avec l'ID du message envoyé (null si non trouvé).
+     * @param {number} idSujet - L'ID du sujet cible.
+     * @param {string} message - Le contenu du message à envoyer.
+     * @returns {Promise<number|null>} L'ID du message envoyé, ou null si introuvable ou accès refusé.
+     * @throws {Error} En cas d'échec de la requête réseau.
      */
     static async envoyerMessageEtRetournerId(idSujet, message) {
         try {
@@ -403,6 +480,7 @@ Utils.register(class AccesForum {
                 return null;
             }
 
+            // Le nouveau message correspond au dernier bloc .messageForum retourné dans le HTML du sujet
             const messageElements = $j("<div/>").append(response).find(".messageForum");
             let idMessage = null;
 
@@ -427,10 +505,13 @@ Utils.register(class AccesForum {
 
     /**
      * Modifie le contenu d'un message existant dans un sujet de forum.
+     *
+     * @static
      * @async
-     * @param {Number} idMessage - ID du message.
-     * @param {String} nouveauContenu - Le nouveau contenu du message.
-     * @returns {Promise<Boolean>} Une promesse qui résout avec true en cas de succès, false en cas d'échec.
+     * @param {number} idMessage - L'ID du message à modifier.
+     * @param {string} nouveauContenu - Le nouveau contenu du message.
+     * @returns {Promise<boolean>} True si la requête de modification a été déclenchée sans erreur.
+     * @throws {Error} En cas d'erreur lors du déclenchement de la modification.
      */
     static async modifierMessage(idMessage, nouveauContenu) {
         try {
@@ -451,11 +532,14 @@ Utils.register(class AccesForum {
     }
 
     /**
- * Supprime un message du forum.
- * @static
- * @param {number} idMessage - L'ID du message à supprimer.
- * @returns {Promise<any>}
- */
+     * Supprime un message du forum et vérifie son absence dans la réponse serveur.
+     *
+     * @static
+     * @async
+     * @param {number} idMessage - L'ID du message à supprimer.
+     * @returns {Promise<*>} La réponse brute de la requête de suppression.
+     * @throws {Error} Si le message est toujours présent après suppression ou en cas d'erreur réseau.
+     */
     static async supprimerMessage(idMessage) {
         try {
             const data = await $j.ajax({
@@ -468,6 +552,7 @@ Utils.register(class AccesForum {
                 }
             });
 
+            // Normalisation de la réponse XML/texte pour contrôler que le message n'y figure plus
             let responseText = "";
             if (data) {
                 if (typeof data === "string") {
@@ -477,6 +562,7 @@ Utils.register(class AccesForum {
                 }
             }
 
+            // Fourmizzz peut retourner HTTP 200 même si la suppression échoue : vérifier l'absence du message dans la réponse
             if (responseText.includes(`remove_message(${idMessage})`) ||
                 responseText.includes(`remove_message('${idMessage}')`) ||
                 responseText.includes(`xajax_editMessage(${idMessage})`) ||
@@ -491,4 +577,4 @@ Utils.register(class AccesForum {
         }
     }
 
-})
+});

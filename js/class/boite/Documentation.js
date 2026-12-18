@@ -1,79 +1,110 @@
 /*
- * BoiteDocumentation.js
+ * Documentation.js
+ * Boîte du dock permettant de consulter la documentation intégrée au bundle
+ * et d'ouvrir les références techniques (doc auto MkDocs ou dépôt GitHub).
  * Hraesvelg
  **********************************************************************/
 
-// URL de repli de la documentation technique auto-générée (MkDocs) servie par GitHub Pages.
-// Utilisée pour ouvrir dans un nouvel onglet navigateur tout lien qui n'est pas un autre
-// guide du bundle. La valeur réelle est lue depuis `window.OUTIIIL_DOC_BASE_URL` (injectée
-// par build_bundle.py), ce qui garantit la bonne URL en pré-déploiement (repo de test) comme
-// en production ; cette constante ne sert que de repli si la globale est absente.
+/**
+ * URL de repli de la documentation technique auto-générée (MkDocs) servie par GitHub Pages.
+ * Utilisée pour ouvrir dans un nouvel onglet navigateur tout lien qui n'est pas un autre
+ * guide du bundle lorsque la globale `window.OUTIIIL_DOC_BASE_URL` (injectée par `build_bundle.py`)
+ * est absente.
+ *
+ * @const
+ * @type {string}
+ */
 const OUTIIIL_DOC_PAGES_FALLBACK_URL = 'https://arpegorpsgh.github.io/Outiiil/doc/';
 
-// URL locale de la documentation technique (MkDocs) servie par `scripts/serve_doc.py`.
-// En mode développement (DEV_MODE = true), les liens hors bundle pointent vers cette URL
-// locale (et non vers GitHub Pages). Le port par défaut de serve_doc.py est 8765 ; adaptez
-// cette valeur si vous lancez le serveur avec `--port` sur un autre port.
+/**
+ * URL locale de la documentation technique (MkDocs) servie par `scripts/serve_doc.py`.
+ * En mode développement (`DEV_MODE = true`), les liens hors bundle pointent vers cette URL
+ * locale (et non vers GitHub Pages). Le port par défaut de `serve_doc.py` est 8765.
+ *
+ * @const
+ * @type {string}
+ */
 const OUTIIIL_DOC_LOCAL_DEV_URL = 'http://127.0.0.1:8765/';
 
-// Base GitHub du dépôt (branche dev). Utilisée pour les liens de fichiers/dossiers qui n'ont
-// pas de page dédiée dans la documentation auto-générée (ex. scripts, JSON, dossiers) : le clic
-// ouvre alors le fichier sur la branche dev de GitHub, comme dans la doc auto servie par Pages.
+/**
+ * Base GitHub du dépôt (branche `dev`), utilisée pour les liens vers des fichiers ou dossiers
+ * qui ne possèdent pas de page dédiée dans la documentation auto-générée (ex. scripts, JSON, dossiers).
+ *
+ * @const
+ * @type {string}
+ */
 const OUTIIIL_REPO_GITHUB_BASE_URL = 'https://github.com/ArpegorPSGH/Outiiil/';
 
 /**
  * Boîte du dock permettant de consulter la documentation intégrée au bundle
- * (versionné avec le runtime, listé dans version.json sous la clé "docs").
+ * (versionnée avec le runtime, listée dans `version.json` sous la clé `"docs"`).
  *
  * Chaque fichier de documentation donne lieu à un onglet (titre = title du fichier).
- * Le markdown est rendu côté client via la lib `marked` et accompagne un plan
- * (table des matières) arbre repliable : seuls les titres h2 sont visibles par
+ * Le Markdown est rendu côté client via la lib `marked` et s'accompagne d'un plan
+ * (table des matières) en arbre repliable : seuls les titres h2 sont visibles par
  * défaut, les niveaux inférieurs (h3, h4…) se développent via un chevron à gauche
- * de chaque titre (▶ collapsé → ▼ développé). Le plan est placé dans une colonne
- * à gauche du contenu et peut être masqué/affiché via une bande verticale sur
- * son bord droit (chevron > / <). La boîte est entièrement redimensionnable.
+ * de chaque titre. Le plan est placé dans une colonne à gauche du contenu et peut
+ * être masqué/affiché via une poignée verticale sur son bord droit.
  *
- * Le contenu est résolu par le background (DOCUMENTATION runtime message) car le
- * runtime, injecté dans le monde MAIN de fourmizzz.fr, est soumis au CSP/CORS de la
- * page et ne peut pas fetch() le markdown directement.
+ * En mode développement, le contenu est résolu par le background via le pont RPC
+ * (`postMessage`) car le runtime, injecté dans le monde MAIN de fourmizzz.fr, est
+ * soumis au CSP/CORS de la page et ne peut pas `fetch()` l'extension directement.
  *
  * @class BoiteDocumentation
- * @constructor
  * @extends Boite
  */
 Utils.register(class BoiteDocumentation extends Boite {
+    /**
+     * Liste des documents `{file, title}` issue du manifeste ou de la découverte dev.
+     *
+     * @private
+     * @type {?Array<Object>}
+     */
+    #docs = null;
+
+    /**
+     * Cache du texte brut des documents déjà chargés (`file -> texte`).
+     *
+     * @private
+     * @type {Map<string, string>}
+     */
+    #cache = new Map();
+
+    /**
+     * Ensemble des index d'onglets déjà rendus afin d'éviter un double rendu.
+     *
+     * @private
+     * @type {Set<number>}
+     */
+    #rendered = new Set();
+
+    /**
+     * Indique si le composant jQuery UI Tabs a déjà été initialisé.
+     *
+     * @private
+     * @type {boolean}
+     */
+    #tabsReady = false;
+
+    /**
+     * Initialise la boîte Documentation avec son conteneur d'onglets et ses dimensions minimales.
+     */
     constructor() {
         const content = `<div id="o_tabsDoc" class="o_tabs">
             <ul class="o_docTabsNav"></ul>
         </div>`;
         super("o_boiteDocumentation", "Documentation", content, { minWidth: 450, minHeight: 300 });
-        /**
-         * Liste des documents {file, title} issue de version.json (cache).
-         * @type {?Array}
-         */
-        this._docs = null;
-        /**
-         * Cache texte brut des documents déjà téléchargés {file: text}.
-         * @type {Map}
-         */
-        this._cache = new Map();
-        /**
-         * Index du document déjà rendu (évite de re-rendre).
-         * @type {Set}
-         */
-        this._rendered = new Set();
-        /**
-         * Tabs jQuery UI déjà initialisées.
-         * @type {boolean}
-         */
-        this._tabsReady = false;
     }
 
+    // --- Cycle de vie de la boîte ---
+
     /**
-     * Affiche la boîte. À la première création, charge la liste des documents
-     * (version.json) et construit les onglets.
+     * Affiche la boîte. À la première création, dimensionne la fenêtre, charge la liste
+     * des documents et construit les onglets.
      *
-     * @method afficher
+     * @async
+     * @override
+     * @returns {Promise<BoiteDocumentation>} Instance courante pour le chaînage.
      */
     async afficher() {
         const bCreate = await super.afficher();
@@ -99,9 +130,10 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Applique le style propre à la boîte (thème utilisateur + contenus markdown).
+     * Applique le style propre à la boîte (thème utilisateur sur le plan et les contenus Markdown).
      *
-     * @method css
+     * @override
+     * @returns {BoiteDocumentation} Instance courante pour le chaînage.
      */
     css() {
         super.css();
@@ -130,13 +162,15 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Ajoute les événements propres à la boîte.
+     * Attache les événements propres à la boîte (repli du plan, arbre TOC, ancres et redimensionnement).
      *
-     * @method event
+     * @override
+     * @returns {BoiteDocumentation} Instance courante pour le chaînage.
      */
     event() {
         super.event();
-        // Toggle de la visibilité du plan via la bande verticale sur son bord droit
+
+        /** @sequence Afficher ou masquer la colonne du plan de lecture */
         $j("#o_tabsDoc").off("click", ".o_docTocHandle").on("click", ".o_docTocHandle", (e) => {
             e.preventDefault();
             const $handle = $j(e.currentTarget);
@@ -147,7 +181,8 @@ Utils.register(class BoiteDocumentation extends Boite {
             $handle.attr("title", hide ? "Afficher le plan" : "Masquer le plan");
             this.#updateTocWidth();
         });
-        // Expand / collapse des titres du plan (chevron à gauche de chaque titre)
+
+        /** @sequence Déplier ou replier un sous-niveau de titres dans le plan */
         $j("#o_tabsDoc").off("click", ".o_docTocChevron").on("click", ".o_docTocChevron", (e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -156,7 +191,8 @@ Utils.register(class BoiteDocumentation extends Boite {
             $chevron.closest(".o_docTocItem").toggleClass("open");
             this.#updateTocWidth();
         });
-        // Navigation vers une ancre dans le contenu du document
+
+        /** @sequence Naviguer vers une section du document depuis le plan */
         $j("#o_tabsDoc").off("click", ".o_docTocLink").on("click", ".o_docTocLink", (e) => {
             const href = $j(e.currentTarget).attr("href");
             if (href && href.indexOf("#") === 0) {
@@ -168,7 +204,9 @@ Utils.register(class BoiteDocumentation extends Boite {
                 }
             }
         });
-        // Recalcul du plan sur redimensionnement de la fenêtre
+
+        // Recalcul de la largeur du plan lors du redimensionnement de la fenêtre
+        /** @sequence Recalculer la largeur du plan de lecture au redimensionnement de la fenêtre */
         $j(window).off("resize.o_doc").on("resize.o_doc", () => {
             this.#updateTocWidth();
         });
@@ -176,12 +214,22 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Ajuste la largeur de la colonne du plan : conserve un pourcentage fixe de la
+     * Callback déclenché lors du redimensionnement de la boîte pour réajuster le plan.
+     *
+     * @override
+     */
+    onResize() {
+        this.#updateTocWidth();
+    }
+
+    // --- Mise en page du plan et chargement des onglets ---
+
+    /**
+     * Ajuste la largeur de la colonne du plan : conserve un pourcentage fixe (28%) de la
      * largeur totale de la boîte, plafonné à la largeur de la plus longue ligne de titre visible.
      *
-     * @method #updateTocWidth
      * @private
-     * @param {jQuery} [panel]
+     * @param {jQuery} [panel] - Panneau d'onglet ciblé (par défaut le panneau visible).
      */
     #updateTocWidth(panel) {
         const $panel = panel || $j("#o_tabsDoc .o_docPanel:visible");
@@ -191,9 +239,9 @@ Utils.register(class BoiteDocumentation extends Boite {
 
         const $box = $j("#o_boiteDocumentation");
         const boxWidth = $box.outerWidth() || 800;
-        const targetWidth = boxWidth * 0.28; // 28% de la largeur totale
+        const targetWidth = boxWidth * 0.28;
 
-        // Mesurer la largeur sans retour à la ligne de la plus longue ligne de titre visible
+        // Mesure sans retour à la ligne de la plus longue entrée de plan visible
         let maxTitleWidth = 0;
         $panel.find(".o_docTocItemHeader:visible").each((_, header) => {
             const $link = $j(header).find(".o_docTocLink");
@@ -213,11 +261,12 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Récupère la liste des documents en mode dev (découverte dynamique background)
-     * ou en mode prod (manifeste bundle issu de version.json).
+     * Récupère la liste des documents en mode dev (découverte dynamique via le background)
+     * ou en mode prod (manifeste embarqué dans le bundle), puis construit les onglets.
      *
-     * @method #loadList
+     * @async
      * @private
+     * @returns {Promise<void>}
      */
     async #loadList() {
         const devModeAttr = document.documentElement.getAttribute('data-outiiil-dev-mode');
@@ -229,23 +278,21 @@ Utils.register(class BoiteDocumentation extends Boite {
             devModeReadyVal === true;
 
         let docs = [];
-
         if (devMode) {
             // Mode dev : découverte dynamique des fichiers locaux via le background
             docs = await this.#fetchDocListFromBackground();
         } else {
-            // Mode prod : utiliser directement la liste intégrée au bundle (OUTIIIL_DOC_MANIFEST)
+            // Mode prod : utilisation directe de la liste embarquée dans le bundle (OUTIIIL_DOC_MANIFEST)
             docs = window.OUTIIIL_DOC_MANIFEST || [];
         }
 
-        this._docs = Array.isArray(docs) ? docs : [];
+        this.#docs = Array.isArray(docs) ? docs : [];
         this.#buildTabs();
     }
 
     /**
-     * Construit les onglets jQuery UI (un par document) et ouvre le premier.
+     * Construit les onglets jQuery UI (un par document) et déclenche le rendu du premier.
      *
-     * @method #buildTabs
      * @private
      */
     #buildTabs() {
@@ -255,22 +302,22 @@ Utils.register(class BoiteDocumentation extends Boite {
 
         const pageUrl = window.location.href.split("#")[0];
 
-        if (!this._docs.length) {
+        if (!this.#docs.length) {
             const emptyHref = pageUrl + "#o_doc_empty";
             nav.append('<li class="o_docNavItem"><a href="' + emptyHref + '">Documentation</a></li>');
             $j("#o_tabsDoc").append('<div class="o_docPanel" data-file="" id="o_doc_empty">' +
                 '<p style="padding:12px;">Aucune documentation disponible. Lancez <code>python scripts/lib/build_bundle.py</code> puis rechargez la page.</p></div>');
-            if (!this._tabsReady) {
+            if (!this.#tabsReady) {
                 $j("#o_tabsDoc").tabs({
                     hide: { duration: 0 },
-                    beforeLoad: (event, ui) => { event.preventDefault(); }
+                    beforeLoad: (event) => { event.preventDefault(); }
                 }).removeClass("ui-widget");
-                this._tabsReady = true;
+                this.#tabsReady = true;
             }
             return;
         }
 
-        this._docs.forEach((doc, i) => {
+        this.#docs.forEach((doc, i) => {
             const tabId = "o_doc_" + i;
             const fullHref = pageUrl + "#" + tabId;
             nav.append('<li class="o_docNavItem" data-idx="' + i + '"><a href="' + fullHref + '">' +
@@ -283,7 +330,7 @@ Utils.register(class BoiteDocumentation extends Boite {
         $j("#o_tabsDoc").tabs({
             hide: { duration: 0 },
             show: { duration: 0 },
-            beforeLoad: (event, ui) => {
+            beforeLoad: (event) => {
                 event.preventDefault();
             },
             activate: (e, ui) => {
@@ -291,76 +338,69 @@ Utils.register(class BoiteDocumentation extends Boite {
                 this.css();
             }
         }).removeClass("ui-widget");
-        this._tabsReady = true;
-        // rendu du premier onglet (l'événement activate n'est pas toujours déclenché
-        // lors de l'initialisation si l'onglet 0 est déjà actif).
+        this.#tabsReady = true;
+
+        // Rendu explicite du premier onglet car `activate` n'est pas émis à l'initialisation
         const activeIdx = $j("#o_tabsDoc").tabs("option", "active");
         this.#onTabActivated($j("#o_doc_" + activeIdx));
     }
 
     /**
-     * Callback déclenché lors du redimensionnement de la boîte pour réajuster le plan.
+     * Déclenche le rendu différé d'un onglet lors de sa première sélection.
      *
-     * @method onResize
-     */
-    onResize() {
-        this.#updateTocWidth();
-    }
-
-    /**
-     * Rendu différé d'un onglet au moment de sa sélection.
-     *
-     * @method #onTabActivated
+     * @async
      * @private
+     * @param {jQuery} panel - Panneau jQuery de l'onglet activé.
+     * @returns {Promise<void>}
      */
     async #onTabActivated(panel) {
-        const idx = parseInt(panel.data("idx"));
-        if (isNaN(idx) || !this._docs[idx]) return;
-        // éviter de rendre plusieurs fois
-        if (this._rendered.has(idx)) return;
-        this._rendered.add(idx);
+        const idx = parseInt(panel.data("idx"), 10);
+        if (isNaN(idx) || !this.#docs[idx]) return;
+        if (this.#rendered.has(idx)) return;
+        this.#rendered.add(idx);
         panel.html('<p style="padding:12px;">Chargement de la documentation…</p>');
-        await this.#renderDoc(this._docs[idx], panel);
+        await this.#renderDoc(this.#docs[idx], panel);
     }
 
     /**
-     * Résout le texte du document (cache ou globale bundle) puis le rend.
+     * Résout le texte Markdown d'un document (cache, globale bundle ou RPC background) puis l'affiche.
      *
-     * @method #renderDoc
+     * @async
      * @private
+     * @param {Object} doc - Descripteur du document `{file, title}`.
+     * @param {jQuery} panel - Panneau cible dans le DOM.
+     * @returns {Promise<void>}
      */
     async #renderDoc(doc, panel) {
-        let text = this._cache.get(doc.file);
+        let text = this.#cache.get(doc.file);
         if (text === undefined) {
             const texts = window.OUTIIIL_DOC_TEXTS || {};
             if (doc.file && texts[doc.file] !== undefined) {
                 text = texts[doc.file];
             } else if (doc.file) {
-                // En mode dev (sans bundle), récupérer le fichier via le background
-                // qui peut fetch() un chrome-extension:// URL (le monde MAIN ne peut pas).
+                // En mode dev (sans bundle), récupération via le background qui accède aux URLs d'extension
                 text = await BoiteDocumentation.#fetchDocViaBackground(doc.file);
             } else {
                 text = "";
             }
-            if (text) this._cache.set(doc.file, text);
+            if (text) this.#cache.set(doc.file, text);
         }
         const rendered = this.#renderMarkdown(text);
         panel.html(rendered.html);
-        // Réécriture des liens APRÈS insertion dans le DOM : les handlers `click.doc`
-        // doivent être attachés aux éléments réels. `panel.html()` re-parse une chaîne
-        // HTML et perdrait les handlers liés sur un arbre détaché (ancien bug).
+        // Réécriture des liens après insertion dans le DOM afin de conserver les handlers click sur les nœuds réels
         this.#rewriteLinks(panel.find(".o_docContent"), rendered.usedHeadings, doc);
-        // on réapplique le thème sur le contenu fraîchement injecté
         this.css();
         this.#updateTocWidth(panel);
     }
 
+    // --- Communication RPC avec le background ---
+
     /**
-     * Récupère la liste des documents depuis le background (récupération dynamique).
+     * Récupère la liste des documents auprès du background via `postMessage`.
      *
-     * @method #fetchDocListFromBackground
+     * @async
      * @private
-     * @returns {Promise<Array>} Liste des documents {file, title}
+     * @returns {Promise<Array<Object>>} Liste des documents `{file, title}`.
      */
     async #fetchDocListFromBackground() {
         const requestId = '__outiiil_doc_list_' + Date.now() + '_' + Math.random().toString(36).slice(2);
@@ -378,7 +418,7 @@ Utils.register(class BoiteDocumentation extends Boite {
                 target: 'outiiil',
                 requestId: requestId
             }, '*');
-            // Timeout de secours
+            // Timeout de secours si le background ne répond pas
             setTimeout(() => {
                 window.removeEventListener('message', handler);
                 resolve([]);
@@ -390,10 +430,10 @@ Utils.register(class BoiteDocumentation extends Boite {
      * Récupère le texte brut d'un fichier de documentation auprès du background.
      *
      * @static
-     * @method #fetchDocViaBackground
+     * @async
      * @private
-     * @param {string} file Chemin du fichier
-     * @returns {Promise<string>} Contenu markdown du document
+     * @param {string} file - Chemin du fichier Markdown.
+     * @returns {Promise<string>} Contenu Markdown du document (chaîne vide en cas d'échec).
      */
     static async #fetchDocViaBackground(file) {
         const requestId = '__outiiil_doc_' + Date.now() + '_' + Math.random().toString(36).slice(2);
@@ -423,25 +463,22 @@ Utils.register(class BoiteDocumentation extends Boite {
         });
     }
 
+    // --- Rendu Markdown, plan et résolution des liens ---
+
     /**
-     * Rendu markdown vers HTML avec extraction du plan.
-     * La réécriture des liens est effectuée par l'appelant APRÈS insertion du HTML dans
-     * le DOM (voir #renderDoc), afin que les handlers de navigation inter-documents soient
-     * attachés aux éléments réels.
+     * Convertit le Markdown en HTML et génère l'arbre du plan de lecture.
+     * La réécriture des liens est effectuée après insertion dans le DOM par `#renderDoc`.
      *
-     * @method #renderMarkdown
      * @private
-     * @param {string} md
-     * @returns {{html: string, usedHeadings: Set<string>}} HTML complet et ancres utilisées.
+     * @param {string} md - Contenu Markdown brut.
+     * @returns {{html: string, usedHeadings: Set<string>}} HTML complet et ancres attribuées aux titres.
      */
     #renderMarkdown(md) {
         let html = "";
         if (typeof marked !== "undefined" && typeof marked.parse === "function") {
-            // marked n'ajoute pas d'id aux titres par défaut ; on les génère nous-même
-            // (slufigiés) pour garantir la cohérence titre ↔ ancre ↔ plan.
+            // marked n'ajoute pas d'id aux titres par défaut ; on les génère pour synchroniser ancres et plan
             html = marked.parse(md || "", { gfm: true, breaks: true });
         } else {
-            // repli très basique si la lib est manquante
             html = "<pre>" + BoiteDocumentation.escape(md || "") + "</pre>";
         }
 
@@ -449,19 +486,19 @@ Utils.register(class BoiteDocumentation extends Boite {
         const usedHeadings = new Set();
         const tocEntries = [];
 
-        // 1) id d'ancre sur chaque titre + collecte du plan
+        // Attribution d'un identifiant unique à chaque titre et collecte pour le plan
         $root.find("h1,h2,h3,h4,h5,h6").each((_, h) => {
             const $h = $j(h);
             const text = $h.text();
             let id = BoiteDocumentation.slugify(text);
-            let base = id, n = 1;
+            const base = id;
+            let n = 1;
             while (usedHeadings.has(id)) { id = base + "-" + (n++); }
             usedHeadings.add(id);
             $h.attr("id", id);
             tocEntries.push({ level: parseInt(h.tagName.charAt(1), 10), id: id, text: text });
         });
 
-        // 2) construction du plan arbre collapsable (h2 visibles par défaut)
         const tocHtml = this.#buildTocTree(tocEntries);
 
         const htmlFinal = '<div class="o_docInner">' +
@@ -477,28 +514,22 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Construit l'arbre hiérarchique du plan de lecture à partir de la liste
-     * plate des titres. Seuls les titres de niveau ≥ 2 (h2…) apparaissent dans
-     * le plan — le h1 est le titre du document (déjà utilisé comme titre d'onglet).
-     * Les sous-niveaux (h3, h4…) sont encapsulés dans des <ul> collapsables
-     * masqués par défaut et développables via un chevron à gauche de chaque titre.
+     * Construit l'arbre hiérarchique du plan de lecture à partir de la liste plate des titres.
+     * Seuls les titres de niveau >= 2 (h2…) apparaissent dans le plan (h1 étant le titre d'onglet).
      *
-     * @method #buildTocTree
      * @private
-     * @param {Array<{level:number,id:string,text:string}>} entries
-     * @returns {string} HTML du plan
+     * @param {Array<{level: number, id: string, text: string}>} entries - Liste des titres extraits.
+     * @returns {string} HTML du plan hiérarchique.
      */
     #buildTocTree(entries) {
-        // Ne garder que les titres de niveau ≥ 2 (h1 = titre du document)
         const items = entries.filter(e => e.level >= 2);
         if (!items.length) return "";
 
-        // Construction de l'arbre hiérarchique via une pile
+        // Construction de l'arbre hiérarchique via une pile de parents
         const root = { level: 1, children: [] };
         const stack = [root];
 
         for (const entry of items) {
-            // Remonter dans la pile jusqu'au parent (dernier titre de niveau inférieur)
             while (stack.length > 1 && stack[stack.length - 1].level >= entry.level) {
                 stack.pop();
             }
@@ -511,13 +542,12 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Rendu récursif des nœuds du plan (arbre collapsable).
+     * Effectue le rendu HTML récursif des nœuds du plan de lecture.
      *
-     * @method #renderTocNodes
      * @private
-     * @param {Array} nodes Nœuds à rendre.
-     * @param {boolean} [isRoot=false] True pour le niveau racine (h2).
-     * @returns {string} HTML du <ul>
+     * @param {Array<Object>} nodes - Nœuds à rendre.
+     * @param {boolean} [isRoot=false] - `true` pour la liste racine (titres h2).
+     * @returns {string} HTML du `<ul>`.
      */
     #renderTocNodes(nodes, isRoot = false) {
         if (!nodes.length) return "";
@@ -543,23 +573,19 @@ Utils.register(class BoiteDocumentation extends Boite {
 
     /**
      * Réécrit les liens Markdown pour qu'ils se comportent correctement dans la boîte :
-     *  - ancre intra-fichier (#frag) → ancre interne (scroll dans la boîte) ;
-     *  - lien absolu externe (http/https) → nouvel onglet navigateur (après vérification
-     *    générique de joignabilité via le background) ;
-     *  - lien vers un autre guide du bundle (.md connu) → changement d'onglet dans la boîte ;
-     *  - tout autre cas (fichier/dossier du dépôt, ressource inconnue) → nouvel onglet
-     *    navigateur (après vérification de joignabilité) vers la page de la doc auto si elle
-     *    existe (API/globales), sinon le fichier sur la branche dev de GitHub.
+     *  - ancre intra-fichier (`#frag`) → ancre interne (défilement dans la boîte) ;
+     *  - lien absolu externe (`http`/`https`) → nouvel onglet navigateur après vérification ;
+     *  - lien vers un autre guide du bundle → changement d'onglet dans la boîte ;
+     *  - autre fichier/dossier du dépôt → doc auto si existante, sinon branche `dev` sur GitHub.
      *
-     * @method #rewriteLinks
      * @private
      * @param {jQuery} $root - Conteneur jQuery du contenu Markdown rendu.
-     * @param {Set<string>} usedHeadings - Ancres de titres déjà attribuées dans le document.
-     * @param {Object} doc - Document courant {file, title}.
+     * @param {Set<string>} usedHeadings - Ancres de titres attribuées dans le document.
+     * @param {Object} doc - Descripteur du document courant `{file, title}`.
      */
     #rewriteLinks($root, usedHeadings, doc) {
-        const docs = this._docs || [];
-        const knownFiles = new Map(); // basename -> {file, idx}
+        const docs = this.#docs || [];
+        const knownFiles = new Map();
         docs.forEach((d, idx) => {
             const base = d.file ? d.file.split("/").pop().toLowerCase() : "";
             if (base) knownFiles.set(base, { file: d.file, idx: idx });
@@ -572,15 +598,16 @@ Utils.register(class BoiteDocumentation extends Boite {
             const href = $a.attr("href") || "";
             if (!href) return;
 
-            // Lien absolu externe (http/https) → nouvel onglet après vérification de joignabilité
+            // Lien absolu externe (http/https) : ouverture contrôlée dans un nouvel onglet
             if (/^https?:\/\//i.test(href)) {
+                /** @sequence Ouvrir un lien externe depuis la documentation après vérification */
                 $a.off("click.doccheck").on("click.doccheck", (e) => {
                     e.preventDefault();
                     this.#openDocLink(href);
                 });
                 return;
             }
-            // Autres schémas (mailto:, tel:, etc.) → laissés tels quels
+            // Autres schémas (mailto:, tel:, etc.) : laissés intacts
             if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return;
 
             const fragIdx = href.indexOf("#");
@@ -591,7 +618,7 @@ Utils.register(class BoiteDocumentation extends Boite {
 
             const fileBase = filePart ? filePart.split("/").pop().toLowerCase() : "";
 
-            // intra-fichier (pas de fichier, ou même fichier) → ancre interne dans la boîte
+            // Lien intra-fichier : résolution vers l'ancre interne slugifiée
             if (!filePart || fileBase === currentBase) {
                 if (frag) {
                     const id = BoiteDocumentation.slugify(decodeURIComponent(frag));
@@ -601,16 +628,16 @@ Utils.register(class BoiteDocumentation extends Boite {
                         $a.get(0).removeAttribute("href");
                     }
                 } else {
-                    // lien vers le fichier lui-même sans ancre → retire (déjà affiché)
                     $a.get(0).removeAttribute("href");
                 }
                 return;
             }
 
-            // lien vers un autre guide du bundle → changement d'onglet dans la boîte
+            // Lien vers un autre guide du bundle : bascule d'onglet dans la boîte
             if (knownFiles.has(fileBase)) {
                 const target = knownFiles.get(fileBase);
                 $a.attr("href", "#" + (frag ? encodeURIComponent(frag) : ""));
+                /** @sequence Changer d'onglet vers un autre guide de la documentation */
                 $a.off("click.doc").on("click.doc", (e) => {
                     e.preventDefault();
                     this.#switchToDoc(target.idx, frag);
@@ -618,13 +645,10 @@ Utils.register(class BoiteDocumentation extends Boite {
                 return;
             }
 
-            // Tout autre cas (fichier/dossier du dépôt, ressource inconnue) → nouvel onglet
-            // navigateur : page de la doc auto si elle existe (API/globales), sinon fichier
-            // correspondant sur la branche dev de GitHub. L'ouverture est précédée d'une
-            // vérification générique de joignabilité (background) : inutile d'ouvrir un onglet
-            // si l'hôte ne répond pas (ex. serveur doc local arrêté).
+            // Tout autre fichier/dossier du dépôt : page API auto-générée ou GitHub branche dev
             const docHref = this.#resolveDocLink(filePart);
             $a.attr({ href: docHref });
+            /** @sequence Ouvrir une référence technique ou un fichier du dépôt */
             $a.off("click.doccheck").on("click.doccheck", (e) => {
                 e.preventDefault();
                 this.#openDocLink(docHref);
@@ -633,49 +657,43 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Résout l'URL cible d'un lien de fichier du dépôt (ex. `../js/class/framework/ObjetForum.js`).
-     *  - `js/class/<categorie>/<Nom>.js` → page API de la doc auto `<doc>/api/<categorie>/<Nom>/` ;
-     *  - `js/<fichier>.js` (racine) → page globales `<doc>/api/globales/<fichier>/` ;
-     *  - tout autre fichier → fichier sur la branche dev de GitHub (`blob/dev/…`) ;
-     *  - dossier → arborescence sur la branche dev de GitHub (`tree/dev/…`).
+     * Résout l'URL cible d'un lien de fichier du dépôt :
+     *  - `js/class/<categorie>/<Nom>.js` → `<doc>/api/<categorie>/<Nom>/` ;
+     *  - `js/<fichier>.js` (racine) → `<doc>/api/globales/<fichier>/` ;
+     *  - autre fichier/dossier → `blob/dev/…` ou `tree/dev/…` sur GitHub.
      *
-     * @method #resolveDocLink
      * @private
      * @param {string} filePart - Chemin relatif du fichier cible (sans ancre).
-     * @returns {string} URL absolue (doc auto en dev/prod, sinon GitHub branche dev).
+     * @returns {string} URL absolue résolue.
      */
     #resolveDocLink(filePart) {
-        // Normalise le chemin relatif du dépôt (retire `../`, `./`, backslashes).
+        // Normalisation du chemin relatif (suppression de `./`, `../` et backslashes)
         const rel = String(filePart || "")
             .replace(/\\/g, "/")
             .replace(/^(?:\.\/)+/, "")
             .replace(/^(?:\.\.\/)+/, "");
 
-        // js/class/<categorie>/<Nom>.js → page API de la doc auto
+        // Classe du framework ou métier : redirection vers sa page API MkDocs
         let m = rel.match(/^js\/class\/([^/]+)\/([^/]+)\.js$/);
         if (m) {
             return this.#docPagesBaseUrl() + "api/" + m[1] + "/" + m[2] + "/";
         }
-        // js/<fichier>.js (niveau racine) → page globales de la doc auto
+        // Script racine js/<fichier>.js : redirection vers sa page globales MkDocs
         m = rel.match(/^js\/([^/]+)\.js$/);
         if (m) {
             return this.#docPagesBaseUrl() + "api/globales/" + m[1] + "/";
         }
-        // Tout autre fichier/dossier → GitHub branche dev (blob pour un fichier, tree pour un dossier)
+        // Autre fichier ou dossier : lien direct sur la branche dev de GitHub
         const estDossier = !rel || rel.endsWith("/") || !rel.includes(".");
         const type = estDossier ? "tree" : "blob";
         return OUTIIIL_REPO_GITHUB_BASE_URL + type + "/dev/" + rel.replace(/\/+$/, "");
     }
 
     /**
-     * URL de base de la documentation technique auto-générée (MkDocs), selon le mode :
-     *  - mode développement → doc locale `OUTIIIL_DOC_LOCAL_DEV_URL` (serve_doc.py) ;
-     *  - mode production → `window.OUTIIIL_DOC_BASE_URL` (injectée au build), repli
-     *    `OUTIIIL_DOC_PAGES_FALLBACK_URL`.
+     * Retourne l'URL de base de la documentation technique auto-générée selon le mode courant.
      *
-     * @method #docPagesBaseUrl
      * @private
-     * @returns {string} URL de base terminant par `/`.
+     * @returns {string} URL de base terminée par `/`.
      */
     #docPagesBaseUrl() {
         let base;
@@ -690,18 +708,16 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Ouvre un lien de documentation dans un nouvel onglet après vérification générique
-     * de joignabilité (via le background). Un onglet vierge est ouvert immédiatement
-     * (dans le geste utilisateur) pour éviter le blocage des pop-ups, puis navigué si
-     * l'URL répond ; sinon il est fermé et un toast d'avertissement est affiché.
+     * Ouvre un lien de documentation dans un nouvel onglet après vérification de joignabilité
+     * via le background. Un onglet vierge est ouvert de façon synchrone dans le geste utilisateur
+     * pour contourner le blocage des pop-ups, puis fermé si l'hôte ne répond pas.
      *
-     * @method #openDocLink
+     * @async
      * @private
      * @param {string} url - URL absolue à ouvrir.
+     * @returns {Promise<void>}
      */
     async #openDocLink(url) {
-        // Ouverture synchrone d'un onglet vierge (avant tout `await`) pour rester dans
-        // le geste utilisateur et éviter le blocage des fenêtres contextuelles.
         let win = null;
         try { win = window.open("about:blank", "_blank"); } catch (e) { win = null; }
         if (win) { try { win.opener = null; } catch (e) { /* ignore */ } }
@@ -723,13 +739,13 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Vérifie via le background qu'une URL est joignable (sonde générique).
+     * Vérifie via le background qu'une URL est joignable.
      *
      * @static
-     * @method #checkUrlViaBackground
+     * @async
      * @private
      * @param {string} url - URL absolue à tester.
-     * @returns {Promise<boolean>} `true` si joignable, `false` sinon.
+     * @returns {Promise<boolean>} `true` si l'URL répond, `false` sinon.
      */
     static async #checkUrlViaBackground(url) {
         const requestId = '__outiiil_check_url_' + Date.now() + '_' + Math.random().toString(36).slice(2);
@@ -757,10 +773,7 @@ Utils.register(class BoiteDocumentation extends Boite {
 
     /**
      * Indique si l'extension fonctionne en mode développement (`DEV_MODE = true`).
-     * S'appuie sur l'attribut `data-outiiil-dev-mode` posé sur la racine du document
-     * par le bridge / browserAPI, avec repli sur `window.browserAPI._isDevMode`.
      *
-     * @method #isDevMode
      * @private
      * @returns {boolean} `true` en mode développement, sinon `false`.
      */
@@ -774,21 +787,24 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Passe à l'onglet d'un autre document (et y rend le fragment ancré si possible).
+     * Bascule sur l'onglet d'un autre document et défile jusqu'à l'ancre demandée si présente.
      *
-     * @method #switchToDoc
+     * @async
      * @private
+     * @param {number} idx - Index de l'onglet cible.
+     * @param {string} frag - Fragment d'ancre éventuel.
+     * @returns {Promise<void>}
      */
     async #switchToDoc(idx, frag) {
-        if (!this._docs[idx]) {
+        if (!this.#docs[idx]) {
             $j.toast({ ...TOAST_ERROR, text: "Document introuvable dans la documentation." });
             return;
         }
         const $tabs = $j("#o_tabsDoc");
         $tabs.tabs("option", "active", idx);
         const panel = $j("#o_doc_" + idx);
-        if (!this._rendered.has(idx)) {
-            await this.#renderDoc(this._docs[idx], panel);
+        if (!this.#rendered.has(idx)) {
+            await this.#renderDoc(this.#docs[idx], panel);
         }
         if (frag) {
             const id = BoiteDocumentation.slugify(decodeURIComponent(frag));
@@ -799,12 +815,15 @@ Utils.register(class BoiteDocumentation extends Boite {
         }
     }
 
+    // --- Utilitaires statiques ---
+
     /**
-     * Slugifie un texte en ancre (identique à l'algorithme appliqué aux fragments
-     * de liens), ce qui garantit la cohérence titre ↔ ancre dans la boîte.
+     * Convertit un texte en ancre URL normalisée (sans accents ni ponctuation),
+     * garantissant la correspondance entre titres et liens internes.
      *
      * @static
-     * @method slugify
+     * @param {string} str - Texte du titre ou fragment à normaliser.
+     * @returns {string} Ancre normalisée.
      */
     static slugify(str) {
         return String(str || "")
@@ -818,10 +837,11 @@ Utils.register(class BoiteDocumentation extends Boite {
     }
 
     /**
-     * Échappe un texte pour l'insérer en tant que texte (et attribut) HTML.
+     * Échappe les caractères spéciaux HTML d'une chaîne pour une insertion sûre dans le DOM.
      *
      * @static
-     * @method escape
+     * @param {*} html - Valeur à échapper.
+     * @returns {string} Chaîne échappée.
      */
     static escape(html) {
         return String(html == null ? "" : html)

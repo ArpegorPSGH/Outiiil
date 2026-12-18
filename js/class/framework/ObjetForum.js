@@ -1,46 +1,66 @@
+// ObjetForum.js — Classe mère de tous les objets persistés sur le forum (sujets et messages).
+
+/**
+ * Classe de base abstraite représentant un objet métier persisté sur le forum Fourmizzz
+ * (sous forme de sujet ou de message), avec gestion des versions, des paramètres,
+ * des attributs, des verrous lecture/écriture et de la synchronisation locale/forum.
+ *
+ * @class ObjetForum
+ */
 Utils.register(class ObjetForum {
+    // --- Configuration déclarative statique ---
+
     /**
      * Configuration déclarative. Version de la logique de fonctionnement de l'objet.
+     * @static
      * @type {String|null}
      */
     static VERSION_LOGIQUE = null;
 
     /**
      * Configuration déclarative. Séparateur à utiliser entre les chaînes de paramètres lors de l'enregistrement.
-     * @type {String}
+     * @static
+     * *@type {String}
      */
     static SEPARATEUR_PARAMETRES = ' ';
 
     /**
      * Configuration déclarative. Liste de listes des classes de ParametreObjetForum.
      * Chaque liste interne représente les paramètres d'une version.
+     * @static
      * @type {Array<Array<typeof ParametreObjetForum>>}
      */
     static PARAMETRES_OBJET = [];
 
     /**
      * Configuration déclarative. Historique des lieux de stockage de l'objet.
+     * @static
      * @type {Array<Object>}
      */
     static LOCATION_HISTORY = [];
 
     /**
      * Spécifie le type d'objet contenu.
+     * @static
      * @type {typeof ObjetForum|null}
      */
     static classeObjetsForumContenus = null;
 
     /**
      * Configuration déclarative. Liste des classes d'attributs de l'objet.
+     * @static
      * @type {Array<typeof AttributObjet>}
      */
     static ATTRIBUTS_OBJET = [];
 
     /**
      * Configuration déclarative. Colonnes du tableau à afficher par défaut.
+     * @static
      * @type {Array<String>|null}
      */
     static COLONNES_DEFAUT = null;
+
+    // --- Propriétés d'instance ---
 
     /**
      * Conteneur des instances de ParametreObjetForum.
@@ -165,11 +185,13 @@ Utils.register(class ObjetForum {
      */
     #profondeurChargementAuto = 0;
 
+    // --- Accesseurs et constructeur ---
+
     /**
-  * Indique si l'objet a été modifié depuis son dernier chargement/enregistrement.
-  * C'est un getter qui retourne le OU logique des estModifie des paramètres de la dernière version de l'objet.
-  * @type {Boolean}
-  */
+     * Indique si l'objet a été modifié depuis son dernier chargement/enregistrement.
+     * C'est un getter qui retourne le OU logique des estModifie des paramètres de la dernière version de l'objet.
+     * @type {Boolean}
+     */
     get estModifie() {
         const classesDerniereVersion = this.constructor.PARAMETRES_OBJET[this.constructor.PARAMETRES_OBJET.length - 1];
         return this.parametres.some(p => classesDerniereVersion.includes(p.constructor) && p.estModifie);
@@ -190,10 +212,11 @@ Utils.register(class ObjetForum {
 
     /**
      * Initialise l'objet, et optionnellement, peuple ses paramètres avec des valeurs fournies.
-     * @param {FonctionnaliteAlliance} [fonctionnaliteCreatrice] - L'instance de la fonctionnalité qui crée cet objet.
+     * @param {FonctionnaliteAlliance|null} [fonctionnaliteCreatrice=null] - L'instance de la fonctionnalité qui crée cet objet.
      * @param {Object} [options={}] - Un objet d'options pour configurer l'objet.
-     * @param {Object} [options.donneesInitiales] - Un objet clé-valeur pour peupler les paramètres.
+     * @param {Object} [options.donneesInitiales] - Un objet clé-valeur pour peupler les paramètres et attributs.
      * @param {ObjetForum} [options.objetParent] - L'instance de l'objet parent.
+     * @param {Number} [options.idSection] - L'ID de la section sur le forum.
      * @param {Number} [options.idSujet] - L'ID du sujet sur le forum.
      * @param {Number} [options.idMessage] - L'id du message dans le sujet.
      */
@@ -260,11 +283,14 @@ Utils.register(class ObjetForum {
             this._sansEcraserDonneesInitiales(() => completerOriginal.apply(this, args));
     }
 
+    // --- Configuration de section et initialisation ---
+
     /**
      * Met à jour la liste des IDs de section de l'objet à partir du profil utilisateur.
      */
     actualiserIdsSection() {
         if (this.constructor.LOCATION_HISTORY.length > 0) {
+            // Utiliser un Set pour dédoublonner les IDs quand plusieurs entrées d'historique pointent vers la même section
             const ids = new Set();
             this.constructor.LOCATION_HISTORY.forEach(format => {
                 const parametreSection = monProfilUtilisateur.parametre[format.section];
@@ -296,10 +322,11 @@ Utils.register(class ObjetForum {
             for (const cle in donneesInitiales) {
                 const descriptor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(this), cle);
                 if (descriptor && descriptor.set) {
-                    // Si un setter public existe (ex: 'etat'), l'utiliser
+                    // Si un setter public existe sur le prototype (ex: 'etat'), l'utiliser directement
                     this[cle] = donneesInitiales[cle];
                 } else {
                     const valeur = donneesInitiales[cle];
+                    // Mémoriser la donnée pour empêcher son écrasement par les chargements automatiques ultérieurs
                     if (valeur !== null && valeur !== undefined) {
                         const donnee = this.#resoudreDonnee(cle);
                         if (donnee) {
@@ -317,6 +344,7 @@ Utils.register(class ObjetForum {
      * Exécute une opération de chargement automatique sans écraser les données fournies à la création.
      * @param {Function} callback - La fonction asynchrone à exécuter.
      * @returns {Promise<*>} Le résultat du callback.
+     * @async
      * @protected
      */
     async _sansEcraserDonneesInitiales(callback) {
@@ -328,10 +356,13 @@ Utils.register(class ObjetForum {
         }
     }
 
+    // --- Validation et rafraîchissement ---
+
     /**
      * Vérifie que la version de l'objet et de ses dépendances (paramètres, objets contenus) est suffisante.
      * Cette vérification est récursive.
      * @returns {Promise<Boolean>} Vrai si toutes les vérifications de version réussissent, sinon faux.
+     * @async
      */
     async verifierVersionSuffisante() {
         await this.#acquireReadLock();
@@ -373,6 +404,7 @@ Utils.register(class ObjetForum {
      * Vérifie la présence de la section sur le forum pour cet objet.
      * Cette vérification n'est pas récursive.
      * @returns {Promise<Boolean>} Vrai si la section est présente, sinon faux.
+     * @async
      */
     async verifierPresenceSection() {
         await this.#acquireReadLock();
@@ -415,9 +447,11 @@ Utils.register(class ObjetForum {
     }
 
     /**
-     * Met à jour une instance d'objet déjà identifiée en lisant le titre du sujet.
+     * Met à jour une instance d'objet déjà identifiée en lisant le titre du sujet ou le contenu du message.
      * @param {Boolean} [chargerContenus=true] - Faut-il aussi charger les objets contenus ?
+     * @param {Boolean} [mettreAJourCache=true] - Faut-il mettre à jour le cache après l'éventuel réenregistrement ?
      * @returns {Promise<Boolean>} Vrai si le rafraîchissement a réussi.
+     * @async
      */
     async rafraichir(chargerContenus = true, mettreAJourCache = true) {
         await this.#acquireReadLock();
@@ -474,8 +508,7 @@ Utils.register(class ObjetForum {
             this.#releaseReadLock();
         }
 
-
-
+        // Exécuté après libération du verrou de lecture pour éviter un interblocage avec #acquireWriteLock()
         if (rafraichissementReussi) {
             this.stringInitial = await this.genererStringParametres();
             if (this.objetsForumContenus && this.objetsForumContenus.length > 0) {
@@ -493,6 +526,7 @@ Utils.register(class ObjetForum {
      * Méthode de complément destinée à être surchargée dans les classes filles pour ajouter une logique
      * spécifique à la fin du processus de rafraîchissement.
      * @returns {Promise<Boolean>} Vrai si le complément a réussi.
+     * @async
      */
     async completerRafraichissement() {
         // Logique à surcharger par les classes enfants.
@@ -503,6 +537,7 @@ Utils.register(class ObjetForum {
      * Peuple le tableau `objetsForumContenus` en transformant les messages fournis en instances d'un sous-objet.
      * @param {Array<Object>} messages - La liste des messages du sujet, avec leurs IDs et contenus.
      * @returns {Promise<Boolean>} Vrai si le chargement des objets contenus a réussi.
+     * @async
      */
     async chargerObjetForumsContenus(messages) {
         await this.#acquireReadLock();
@@ -565,6 +600,7 @@ Utils.register(class ObjetForum {
      * Vérifie de manière récursive si cet objet est un doublon logique de 'autre'.
      * @param {ObjetForum} autre - L'autre objet à comparer.
      * @returns {Promise<Boolean>} Vrai si c'est un doublon logique.
+     * @async
      */
     async estDoublonDe(autre) {
         if (!autre || this.constructor !== autre.constructor) {
@@ -608,6 +644,7 @@ Utils.register(class ObjetForum {
      * puis lance le chargement de ses objets contenus.
      * @param {String} contenu - La chaîne de caractères à parser.
      * @returns {Promise<Boolean>} Vrai si le chargement a réussi.
+     * @async
      */
     async chargerDepuisString(contenu) {
         await this.#acquireReadLock();
@@ -649,16 +686,20 @@ Utils.register(class ObjetForum {
      * Contient la logique de migration pour calculer les valeurs des paramètres des versions récentes
      * à partir des données d'une version plus ancienne qui a été chargée.
      * Cette méthode est destinée à être surchargée dans les classes filles.
+     * @returns {Promise<void>}
+     * @async
      */
     async completerChargementPourVersionsAnterieures() {
         // La classe de base n'a pas de logique de migration.
     }
 
+    // --- Affichage et métadonnées statiques ---
+
     /**
      * Recherche une classe de paramètre ou d'attribut à partir d'un nom (actuel ou historique).
-     * @param {string} nom - Le nom à rechercher.
+     * @param {String} nom - Le nom à rechercher.
      * @returns {typeof DonneeValidable|null} La classe correspondante ou null.
-     * @private
+     * @static
      */
     static trouverClasseParNom(nom) {
         if (!nom) return null;
@@ -681,8 +722,8 @@ Utils.register(class ObjetForum {
 
     /**
      * Génère la chaîne HTML pour l'en-tête d'un tableau, en respectant l'ordre des colonnes spécifié.
-     * @param {Array<String>} [liste=null] - Liste optionnelle des noms de paramètres/attributs à afficher, définissant l'ordre des colonnes.
-     * @returns {String} Le HTML de l'en-tête (<tr> avec les <th>).
+     * @param {Array<String>} [liste=this.COLONNES_DEFAUT] - Liste optionnelle des noms de paramètres/attributs à afficher, définissant l'ordre des colonnes.
+     * @returns {String} Le HTML des cellules d'en-tête (`<th>`).
      * @static
      */
     static afficherEntete(liste = this.COLONNES_DEFAUT) {
@@ -727,8 +768,9 @@ Utils.register(class ObjetForum {
 
     /**
      * Génère l'élément jQuery pour le corps d'une ligne de tableau, en respectant l'ordre des colonnes spécifié.
-     * @param {Array<String>} [liste=null] - Liste optionnelle des noms de paramètres/attributs à afficher, définissant l'ordre des colonnes.
+     * @param {Array<String>} [liste=this.constructor.COLONNES_DEFAUT] - Liste optionnelle des noms de paramètres/attributs à afficher, définissant l'ordre des colonnes.
      * @returns {Promise<jQuery>} L'objet jQuery de la ligne (<tr> avec les <td>).
+     * @async
      */
     async afficherCorps(liste = this.constructor.COLONNES_DEFAUT) {
         // 1. Vérification des droits et lecture des données
@@ -838,9 +880,9 @@ Utils.register(class ObjetForum {
     }
 
     /**
-     * Récupère les propriétés d'affichage (visibilité, tri, type, lien) pour une liste d'éléments.
-     * @param {Array<String>} [liste=null] - Liste optionnelle des noms de paramètres/attributs. Si null, la liste par défaut de l'objet est utilisée.
-     * @returns {Object} Un dictionnaire associant le nom de chaque paramètre à ses propriétés ({visible, sortable, type, typeLien}).
+     * Récupère les propriétés d'affichage (visibilité, tri, type, format, lien) pour une liste d'éléments.
+     * @param {Array<String>} [liste=this.COLONNES_DEFAUT] - Liste optionnelle des noms de paramètres/attributs. Si null, la liste par défaut de l'objet est utilisée.
+     * @returns {Object} Un dictionnaire associant le nom de chaque paramètre à ses propriétés ({visible, sortable, type, format, typeLien}).
      * @static
      */
     static recupererProprietesAffichage(liste = this.COLONNES_DEFAUT) {
@@ -888,21 +930,28 @@ Utils.register(class ObjetForum {
         return proprietes;
     }
 
+    /**
+     * Retourne la dernière entrée de l'historique des lieux de stockage de la classe.
+     * @returns {Object|undefined} La définition du dernier lieu de stockage.
+     * @static
+     */
     static getLastLocation() {
         return this.LOCATION_HISTORY[this.LOCATION_HISTORY.length - 1];
     }
 
+    /**
+     * Retourne la dernière entrée de l'historique des lieux de stockage de l'instance.
+     * @returns {Object|undefined} La définition du dernier lieu de stockage.
+     */
     getLastLocation() {
         return this.constructor.getLastLocation();
     }
 
-    // =========================================================================
-    // MÉTHODES UNIFIÉES DE LECTURE / ÉCRITURE
-    // =========================================================================
+    // --- Méthodes unifiées de lecture / écriture ---
 
     /**
      * Résout un nom de donnée (paramètre ou attribut) en son instance DonneeValidable.
-     * @param {string} nom - Le nom à rechercher dans mapDonnees.
+     * @param {String} nom - Le nom à rechercher dans mapDonnees.
      * @returns {DonneeValidable|null} L'instance trouvée ou null.
      * @private
      */
@@ -923,14 +972,16 @@ Utils.register(class ObjetForum {
      * - `lire('parametres')` → retourne uniquement les paramètres de la dernière version
      * - `lire('attributs')` → retourne uniquement tous les attributs
      * - `lire('attributs_calculés')` → retourne uniquement les attributs calculés
-     * - `lire('attributs_non_calculés')` → retourne uniquement les attributs non calculés
+     * - `lire('attributs_non_calculés')` → retourne uniquement les attributs statiques (non calculés)
      *
      * En mode liste, les ErreurRestriction sont agrégées dans l'objet résultat puis relancées
      * sous forme d'une unique ErreurRestriction portant l'objet partiel en `.donnees`.
      *
-     * @param {string|string[]|null} noms - Nom unique, liste de noms, mot-clé ('tout', 'parametres', 'attributs', 'attributs_calculés', 'attributs_non_calculés'), ou null pour tout lire.
-     * @param {boolean} [peutVoirDonneesRestreintes=true]
+     * @param {String|Array<String>|null} [noms='tout'] - Nom unique, liste de noms, mot-clé ('tout', 'tous', 'parametres', 'attributs', 'attributs_calculés', 'attributs_non_calculés'), ou null pour tout lire.
+     * @param {Boolean} [peutVoirDonneesRestreintes=true] - Indique si l'appelant est autorisé à lire les données restreintes.
      * @returns {Promise<*|Object>} Valeur unique (string) ou objet {nom: valeur} (liste/null/mots-clés).
+     * @throws {ErreurRestriction} Si au moins une donnée demandée est restreinte.
+     * @async
      */
     async lire(noms = 'tout', peutVoirDonneesRestreintes = true) {
 
@@ -1019,10 +1070,11 @@ Utils.register(class ObjetForum {
      * - `ecrire('Pseudo', 'Tartempion')` → retourne true/false
      * - `ecrire({ Pseudo: 'Tartempion', Grade: 'R1' })` → retourne `{ Pseudo: true, Grade: true }`
      *
-     * @param {string|Object} noms - Nom unique ou objet {nom: valeur}.
+     * @param {String|Object} noms - Nom unique ou objet {nom: valeur}.
      * @param {*} [valeur] - Valeur si noms est un string.
-     * @param {boolean} [ecraserInitiales=true] - Si false (ou lors d'un chargement automatique), ne modifie pas les données fournies à la création.
-     * @returns {Promise<boolean|Object>} Résultat ou dictionnaire de résultats.
+     * @param {Boolean} [ecraserInitiales=true] - Si false (ou lors d'un chargement automatique), ne modifie pas les données fournies à la création.
+     * @returns {Promise<Boolean|Object>} Résultat ou dictionnaire de résultats.
+     * @async
      */
     async ecrire(noms, valeur, ecraserInitiales = true) {
         const doitRespecterInitiales = !ecraserInitiales || this.#profondeurChargementAuto > 0;
@@ -1054,9 +1106,12 @@ Utils.register(class ObjetForum {
         return resultats;
     }
 
+    // --- Persistance sur le forum ---
+
     /**
      * Supprime cet objet du forum et nettoie ses identifiants.
      * @returns {Promise<void>}
+     * @async
      */
     async supprimerSurForum() {
         await this.#acquireWriteLock();
@@ -1092,6 +1147,7 @@ Utils.register(class ObjetForum {
     /**
      * Supprime cet objet du forum et se retire de son parent.
      * @returns {Promise<void>}
+     * @async
      */
     async supprimer() {
         await this.supprimerSurForum();
@@ -1105,7 +1161,9 @@ Utils.register(class ObjetForum {
 
     /**
      * Transfère cet objet vers une autre section.
-     * @param {number} idSection - L'ID de la section de destination.
+     * @param {Number} idSectionCible - L'ID de la section de destination.
+     * @returns {Promise<Boolean>} Vrai si le transfert a réussi, sinon faux.
+     * @async
      */
     async transferer(idSectionCible) {
         await this.#acquireWriteLock();
@@ -1127,7 +1185,10 @@ Utils.register(class ObjetForum {
     /**
      * Point d'entrée unique pour écrire l'état de l'objet sur le forum.
      * Si l'objet principal n'a pas été modifié, seul l'enregistrement des objets contenus sera tenté.
+     * @param {Boolean} [mettreAJourCache=true] - Faut-il mettre à jour le cache après l'enregistrement de l'objet principal ?
      * @returns {Promise<void>}
+     * @throws {Error} Si la chaîne sérialisée dépasse la limite du forum ou si un objet contenu n'a pas de parent avec `idSujet`.
+     * @async
      */
     async enregistrerSurForum(mettreAJourCache = true) {
         await this.#acquireWriteLock();
@@ -1207,9 +1268,12 @@ Utils.register(class ObjetForum {
         }
     }
 
+    // --- Sérialisation et stockage local ---
+
     /**
      * Génère la chaîne de caractères représentant les paramètres de l'objet pour l'enregistrement.
      * @returns {Promise<String>} La chaîne de paramètres.
+     * @async
      */
     async genererStringParametres() {
         const classesDerniereVersion = new Set(this.constructor.PARAMETRES_OBJET[this.constructor.PARAMETRES_OBJET.length - 1]);
@@ -1228,6 +1292,7 @@ Utils.register(class ObjetForum {
      * version + attributs sérialisables) pour un stockage en localStorage.
      * Les attributs dont la valeur n'est pas sérialisable en JSON sont ignorés silencieusement.
      * @returns {Promise<Object>} L'objet JSON prêt à être sérialisé.
+     * @async
      */
     async genererObjetPourLocalStorage() {
         const obj = {};
@@ -1262,9 +1327,10 @@ Utils.register(class ObjetForum {
     /**
      * Enregistre l'objet comme entrée **unique** dans le localStorage (remplace l'éventuelle
      * valeur existante sous cette clé), en sérialisant paramètres et attributs.
-     * À utiliser pour un objet singleton (ex. profil du joueur courant),
-     * contrairement à `enregistrerLocalStorage` qui gère une liste.
+     * À utiliser pour un objet singleton (ex. profil du joueur courant).
      * @param {String} [cleStockage=this.constructor.name] - La clé de stockage dans le localStorage.
+     * @returns {Promise<void>}
+     * @async
      */
     async enregistrerLocalStorage(cleStockage = this.constructor.name) {
         await this.#acquireReadLock();
@@ -1281,7 +1347,8 @@ Utils.register(class ObjetForum {
      * Peuple les paramètres et les attributs dont le dernier nom affiché correspond
      * à une clé présente dans l'objet stocké. Les clés absentes sont ignorées.
      * @param {String} [cleStockage=this.constructor.name] - La clé de stockage dans le localStorage.
-     * @returns {Promise<boolean>} True si des données ont été trouvées et chargées.
+     * @returns {Promise<Boolean>} True si des données ont été trouvées et chargées.
+     * @async
      */
     async chargerDepuisLocalStorage(cleStockage = this.constructor.name) {
         const data = JSON.parse(localStorage.getItem(cleStockage));
@@ -1320,22 +1387,24 @@ Utils.register(class ObjetForum {
         return -1; // Aucune correspondance exacte
     }
 
+    // --- Verrous de concurrence lecture/écriture ---
+
     /**
      * Acquiert un verrou de lecture sur l'instance de l'objet.
      * Permet à plusieurs lecteurs de s'exécuter simultanément, mais bloque si un writer est actif ou en attente.
      * @returns {Promise<void>}
+     * @async
      * @private
      */
     async #acquireReadLock() {
         return new Promise(resolve => {
             const tryAcquire = () => {
-                // If a read lock is already held by this context, allow re-entry.
-                // In a single-threaded async environment, if #readerCount > 0,
-                // it implies the current execution path holds the lock.
+                // Si un verrou de lecture est déjà détenu dans ce contexte, autoriser la réentrance :
+                // dans un environnement asynchrone monothread, #readerCount > 0 indique un chemin actif.
                 if (this.#readerCount > 0) {
                     this.#readerCount++;
                     resolve();
-                } else if (this.#writerCount > 0 || this.#writerWaiting) { // Block if any writer is active or waiting
+                } else if (this.#writerCount > 0 || this.#writerWaiting) { // Bloquer si un écrivain est actif ou en attente
                     this.#readerQueue.push(tryAcquire);
                 } else {
                     this.#readerCount++;
@@ -1348,13 +1417,13 @@ Utils.register(class ObjetForum {
 
     /**
      * Libère un verrou de lecture.
-     * Si aucun autre lecteur n'est actif et qu'il y a des writers en attente, le prochain writer est notifié.
+     * Si aucun autre lecteur n'est actif et qu'il y a des écrivains en attente, le prochain écrivain est notifié.
      * @private
      */
     #releaseReadLock() {
         this.#readerCount--;
         if (this.#readerCount === 0) {
-            // If no other readers are active, check if there are writers waiting
+            // Si plus aucun lecteur n'est actif, réveiller le prochain écrivain en attente
             if (this.#writerQueue.length > 0) {
                 const nextWriter = this.#writerQueue.shift();
                 nextWriter();
@@ -1364,19 +1433,20 @@ Utils.register(class ObjetForum {
 
     /**
      * Acquiert un verrou d'écriture sur l'instance de l'objet.
-     * Bloque les lecteurs mais permet à plusieurs writers de s'exécuter simultanément.
+     * Bloque les lecteurs mais permet à plusieurs écrivains de s'exécuter simultanément.
      * @returns {Promise<void>}
+     * @async
      * @private
      */
     async #acquireWriteLock() {
         return new Promise(resolve => {
             const tryAcquire = () => {
-                if (this.#readerCount > 0) { // Block if any reader is active
-                    this.#writerWaiting = true; // A writer is now waiting
+                if (this.#readerCount > 0) { // Bloquer tant qu'un lecteur est actif
+                    this.#writerWaiting = true; // Signaler qu'un écrivain attend pour éviter la famine
                     this.#writerQueue.push(tryAcquire);
                 } else {
                     this.#writerCount++;
-                    // Update #writerWaiting based on queue state after acquiring lock
+                    // Mettre à jour #writerWaiting selon l'état restant de la file d'attente
                     this.#writerWaiting = (this.#writerQueue.length > 0);
                     resolve();
                 }
@@ -1387,13 +1457,13 @@ Utils.register(class ObjetForum {
 
     /**
      * Libère un verrou d'écriture.
-     * Notifie les lecteurs ou le prochain writer en attente si aucun writer n'est actif.
+     * Notifie les lecteurs ou le prochain écrivain en attente si aucun écrivain n'est actif.
      * @private
      */
     #releaseWriteLock() {
         this.#writerCount--;
-        if (this.#writerCount === 0) { // Only notify if no other writers are active
-            // Update #writerWaiting based on the queue state
+        if (this.#writerCount === 0) { // Ne notifier que lorsque tous les écrivains actifs ont terminé
+            // Mettre à jour #writerWaiting selon l'état restant de la file d'attente
             this.#writerWaiting = (this.#writerQueue.length > 0);
 
             if (this.#readerQueue.length > 0) {
@@ -1403,17 +1473,21 @@ Utils.register(class ObjetForum {
                     nextReader();
                 }
             } else if (this.#writerQueue.length > 0) {
-                // Ou le prochain writer en attente
+                // Ou le prochain écrivain en attente
                 const nextWriter = this.#writerQueue.shift();
                 nextWriter();
             }
         }
     }
 
+    // --- Empreinte d'état ---
+
     /**
      * Génère une empreinte sérialisée de l'état actuel de l'objet, incluant ses paramètres,
      * attributs et objets contenus (récursivement).
      * @returns {Promise<String>} - L'empreinte de l'objet.
+     * @async
+     * @protected
      */
     async _prendreEmpreinte() {
         const etat = {

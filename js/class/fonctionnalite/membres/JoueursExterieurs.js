@@ -1,11 +1,24 @@
+/**
+ * JoueursExterieurs.js
+ * Fonctionnalité d'alliance pour l'ajout des joueurs hébergés à l'extérieur dans le tableau des membres.
+ */
+/**
+ * Fonctionnalité d'alliance : Ajout des joueurs hébergés à l'extérieur dans le tableau des membres de l'alliance.
+ *
+ * @class JoueursExterieurs
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class JoueursExterieurs extends FonctionnaliteAlliance {
     /**
-     * @property {string[]} ABREVIATIONS_HISTORY - Historique des abréviations
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
      */
     static ABREVIATIONS_HISTORY = ['JEX'];
 
     /**
      * Exécute la fonctionnalité.
+     * @override
      * @async
      * @returns {Promise<void>}
      */

@@ -2,16 +2,31 @@
  * AfficherConvois.js
  * Fonctionnalité d'alliance pour l'affichage des convois en cours.
  */
+/**
+ * Fonctionnalité d'alliance : Affichage des convois en cours.
+ *
+ * @class AfficherConvois
+ * @extends FonctionnaliteAlliance
+ */
 Utils.register(class AfficherConvois extends FonctionnaliteAlliance {
+    /**
+     * Historique des abréviations de la fonctionnalité.
+     * @type {Array<string>}
+     * @static
+     */
     static ABREVIATIONS_HISTORY = ['AC'];
 
-    /** @type {Array<Convoi>} */
+    /**
+     * Liste des convois en cours chargés depuis les commandes.
+     * @type {Array<Convoi>}
+     */
     convois = [];
-
-
 
     /**
      * Point d'entrée principal de la fonctionnalité.
+     * @override
+     * @async
+     * @returns {Promise<void>}
      */
     async run() {
         // Charger les convois depuis les commandes
@@ -26,6 +41,8 @@ Utils.register(class AfficherConvois extends FonctionnaliteAlliance {
 
     /**
      * Affiche les convois entrants destinés au joueur juste sous les convois envoyés.
+     * @async
+     * @returns {Promise<void>}
      */
     async afficherConvoisEntrants() {
         if (Utils.comptePlus) return;
@@ -71,6 +88,8 @@ Utils.register(class AfficherConvois extends FonctionnaliteAlliance {
 
     /**
      * Charge tous les convois en cours depuis les commandes.
+     * @async
+     * @returns {Promise<void>}
      */
     async chargerConvois() {
         let commandes;
@@ -92,7 +111,9 @@ Utils.register(class AfficherConvois extends FonctionnaliteAlliance {
     }
 
     /**
-     * Affiche le tableau des convois en cours.
+     * Affiche le tableau des convois.
+     * @async
+     * @returns {Promise<void>}
      */
     async afficherTableauConvois() {
         if ($j("#o_tableListeConvoi").length === 0) {
@@ -136,7 +157,9 @@ Utils.register(class AfficherConvois extends FonctionnaliteAlliance {
 
     /**
      * Actualise le tableau des convois.
+     * @async
      * @private
+     * @returns {Promise<void>}
      */
     async #actualiserConvois() {
         const tableRows = [];

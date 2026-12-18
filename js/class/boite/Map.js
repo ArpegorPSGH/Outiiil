@@ -1,76 +1,86 @@
 /*
- * BoiteMap.js
+ * Map.js
+ * Boîte affichant la carte interactive du serveur (positions des joueurs).
  * Hraesvelg
  **********************************************************************/
 
 /**
-* Classe pour creer la map du serveur (position des joueurs sur un graph)
-*
-* @class BoiteMap
-* @constructor
-* @extends Boite
-*/
+ * Classe pour créer la map du serveur (position des joueurs sur un graphique Highcharts).
+ *
+ * @class BoiteMap
+ * @extends Boite
+ */
 Utils.register(class BoiteMap extends Boite {
+    /**
+     * Initialise la boîte contenant le conteneur de la carte du serveur.
+     */
     constructor() {
         super("o_boiteMap", "Carte du serveur " + Utils.serveur, `<div id='o_mapContent'></div>`);
     }
+
+    // --- Cycle de vie et affichage ---
+
     /**
-    * Affiche la boite.
-    *
-    * @method afficher
-    */
+     * Affiche la boîte et charge la carte du serveur à la première ouverture.
+     *
+     * @override
+     * @async
+     * @returns {Promise<BoiteMap>} Instance courante pour le chaînage.
+     */
     async afficher() {
         if (await super.afficher()) {
-            await this.#getMap().then(async (data) => {
-                let donnees = JSON.parse(data);
-                if (donnees.error == "0") await this.#afficherMap(donnees.message);
-            }, (jqXHR, textStatus, errorThrown) => {
+            try {
+                const data = await this.#getMap();
+                const donnees = JSON.parse(data);
+                if (donnees.error == "0") {
+                    await this.#afficherMap(donnees.message);
+                }
+            } catch (e) {
                 $j.toast({ ...TOAST_ERROR, text: "Une erreur réseau a été rencontrée lors de la récupération de la map." });
-            });
+            }
             this.css().event();
         }
         return this;
     }
-    // /**
-    // * Applique le style propre à la boite.
-    // *
-    // * @private
-    // * @method css
-    // */
-    // css() {
-    //     super.css();
-    //     return this;
-    // }
-    // /**
-    // * Ajoute les evenements propres à la boite.
-    // * @method event
-    // */
-    // event() {
-    //     super.event();
-    //     return this;
-    // }
+
+    // --- Récupération et rendu de la carte ---
+
     /**
-    *
-    */
+     * Récupère la liste brute des coordonnées des joueurs du serveur via l'API Outiiil.
+     *
+     * @private
+     * @returns {Promise<string>} Réponse JSON brute contenant les coordonnées CSV.
+     */
     #getMap() {
         return $j.get("http://outiiil.fr/fzzz/" + Utils.serveur + "/map");
     }
+
     /**
-    * @private
-    */
+     * Parse les coordonnées CSV des joueurs et génère le nuage de points Highcharts.
+     *
+     * @private
+     * @async
+     * @param {string} data - Chaîne CSV des joueurs (`id;pseudo;y;x` par ligne).
+     * @returns {Promise<void>}
+     */
     async #afficherMap(data) {
-        // on parsed les données pour le graph
-        let mesDatas = new Array();
+        const pseudoJoueur = await monProfilJoueur.lire('Pseudo');
+        const yJoueur = await monProfilJoueur.lire('Y');
+        const couleurTexte = monProfilUtilisateur.parametre["couleurTexte"].valeur;
+
+        // Transformation des lignes CSV en points Highcharts (mise en évidence du joueur courant)
+        const mesDatas = [];
         for (let i = 0, l = data.split("\n"); i < l.length; i++) {
-            let tmp = l[i].split(";");
-            // si c'est moi on met en evidence
-            if (tmp[1] == await monProfilJoueur.lire('Pseudo'))
+            const tmp = l[i].split(";");
+            if (tmp[1] == pseudoJoueur) {
                 mesDatas.push({ x: parseInt(tmp[3]), y: parseInt(tmp[2]), id: tmp[0], name: tmp[1], color: "#00FF00", marker: { radius: 4 } });
-            else
+            } else {
                 mesDatas.push({ x: parseInt(tmp[3]), y: parseInt(tmp[2]), id: tmp[0], name: tmp[1] });
+            }
         }
-        // affichage du graph
-        let chart = new Highcharts.Chart({
+
+        // Rendu du graphique Highcharts centré horizontalement autour de la position Y du joueur
+        new Highcharts.Chart({
             chart: {
                 renderTo: "o_mapContent",
                 height: "45%",
@@ -85,9 +95,9 @@ Utils.register(class BoiteMap extends Boite {
                 tickInterval: 1,
                 minorGridLineColor: "#333333",
                 minorTickInterval: 4,
-                labels: { style: { color: monProfilUtilisateur.parametre["couleurTexte"].valeur } },
-                min: Math.max(0, await monProfilJoueur.lire('Y') - 10),
-                max: await monProfilJoueur.lire('Y') + 10 + (await monProfilJoueur.lire('Y') - 10 < 10 ? Math.abs(await monProfilJoueur.lire('Y') - 10) : 0),
+                labels: { style: { color: couleurTexte } },
+                min: Math.max(0, yJoueur - 10),
+                max: yJoueur + 10 + (yJoueur - 10 < 10 ? Math.abs(yJoueur - 10) : 0),
                 scrollbar: {
                     enabled: true
                 }
@@ -95,7 +105,7 @@ Utils.register(class BoiteMap extends Boite {
             yAxis: {
                 lineColor: "#333333",
                 gridLineColor: "#333333",
-                labels: { align: "left", x: 0, y: -2, style: { color: monProfilUtilisateur.parametre["couleurTexte"].valeur } },
+                labels: { align: "left", x: 0, y: -2, style: { color: couleurTexte } },
                 min: 0,
                 max: 50
             },

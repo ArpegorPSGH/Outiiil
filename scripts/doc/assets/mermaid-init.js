@@ -1,22 +1,77 @@
+/**
+ * scripts/doc/assets/mermaid-init.js
+ * Initialisation Mermaid pour la documentation technique générée (rendu, zoom, pan, toolbar, thème).
+ */
+
 (function () {
+    /**
+     * URL CDN de @mermaid-js/layout-elk (enregistrage du layout ELK pour Mermaid).
+     *
+     * @type {string}
+     */
     var ELK_CDN_URL = "https://cdn.jsdelivr.net/npm/@mermaid-js/layout-elk@0/dist/mermaid-layout-elk.esm.min.mjs";
+    /**
+     * Promise de chargement du layout ELK (null tant que non chargé).
+     *
+     * @type {Promise|null}
+     */
     var elkReadyPromise = null;
+    /**
+     * Indique si le layout ELK est enregistré.
+     *
+     * @type {boolean}
+     */
     var elkAvailable = false;
+    /**
+     * Instances de svgPanZoom créées pour les diagrammes.
+     *
+     * @type {Array}
+     */
     var panZoomInstances = [];
+    /**
+     * Indique si le handler global Escape est déjà lié.
+     *
+     * @type {boolean}
+     */
     var escapeBound = false;
+    /**
+     * Indique si l'observateur de thème est déjà lié.
+     *
+     * @type {boolean}
+     */
     var themeObserverBound = false;
+    /**
+     * Compteur d'incrémentation pour les rendus Mermaid (anti doublons).
+     *
+     * @type {number}
+     */
     var renderSeq = 0;
+    /**
+     * Compteur d'incrémentation pour les identifiants de rendu Mermaid.
+     *
+     * @type {number}
+     */
     var svgIdCounter = 0;
 
     if (typeof mermaid !== "undefined" && typeof mermaid.initialize === "function") {
         mermaid.initialize({ startOnLoad: false });
     }
 
+    /**
+     * Retourne le thème Mermaid selon l'attribut data-md-color-scheme du body.
+     *
+     * @returns {string} "slate" (mode sombre) ou "default".
+     */
     function getMermaidTheme() {
         var scheme = document.body && document.body.getAttribute("data-md-color-scheme");
         return scheme === "slate" ? "dark" : "default";
     }
 
+    /**
+     * Enregistre le layout ELK via mermaid.registerLayoutLoaders (chargement automatique si absent).
+     *
+     * @returns {Promise<boolean>} True si le layout ELK est disponible.
+     */
     function ensureElkRegistered() {
         if (elkReadyPromise) return elkReadyPromise;
         elkReadyPromise = (async function () {
@@ -41,6 +96,12 @@
         return elkReadyPromise;
     }
 
+    /**
+     * Configure mermaid (thème, sécurité, courbes, largeur) avec le layout choisi.
+     *
+     * @param {boolean} useElk - Utiliser le layout ELK si disponible.
+     * @returns {void}
+     */
     function initMermaidConfig(useElk) {
         mermaid.initialize({
             startOnLoad: false,
@@ -60,6 +121,12 @@
         });
     }
 
+    /**
+     * Calcule la taille naturelle (viewBox ou bounding rect) d'un SVG rendu.
+     *
+     * @param {Object} svg - Nœud SVG.
+     * @returns {Object} {width, height}.
+     */
     function getSvgNaturalSize(svg) {
         var vb = svg.viewBox && svg.viewBox.baseVal;
         if (vb && vb.width > 0 && vb.height > 0) {
@@ -72,12 +139,27 @@
         };
     }
 
+    /**
+     * Calcule la hauteur de conteneur lisible pour un diagramme (bornée).
+     *
+     * @param {number} natH - Hauteur naturelle du diagramme.
+     * @returns {number} Hauteur de conteneur.
+     */
     function computeContainerHeight(natH) {
         var maxViewportH = Math.round(window.innerHeight * 0.72);
         var cap = Math.max(320, Math.min(maxViewportH, 740));
         return Math.max(220, Math.min(Math.round(natH) + 32, cap));
     }
 
+    /**
+     * Ajuste la vue (zoom/fit/pan) d'un conteneur svgPanZoom à lisible.
+     *
+     * @param {Object} pz - Instance svgPanZoom.
+     * @param {Object} container - Conteneur du diagramme.
+     * @param {number} natW - Largeur naturelle du diagramme.
+     * @param {number} natH - Hauteur naturelle du diagramme.
+     * @returns {void}
+     */
     function applyReadableView(pz, container, natW, natH) {
         if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
         pz.resize();
@@ -110,6 +192,11 @@
         pz.pan({ x: panX, y: panY });
     }
 
+    /**
+     * Lie la touche Échap pour fermer les diagrammes en plein écran.
+     *
+     * @returns {void}
+     */
     function bindGlobalEscape() {
         if (escapeBound) return;
         escapeBound = true;
@@ -124,6 +211,12 @@
         });
     }
 
+    /**
+     * Enrichit un conteneur de diagramme : wrapper, toolbar, svgPanZoom et zéro de canvas.
+     *
+     * @param {Object} container - Conteneur du diagramme.
+     * @returns {void}
+     */
     function enhanceDiagram(container) {
         var svg = container.querySelector("svg");
         if (!svg) return;
@@ -248,6 +341,11 @@
         bindGlobalEscape();
     }
 
+    /**
+     * Détruit toutes les instances svgPanZoom créées.
+     *
+     * @returns {void}
+     */
     function destroyPanZoomInstances() {
         while (panZoomInstances.length > 0) {
             var pz = panZoomInstances.pop();
@@ -257,6 +355,12 @@
         }
     }
 
+    /**
+     * Prépare les conteneurs des blocs <pre class="mermaid"> (source Mermaid) et retourne ceux à rendre.
+     *
+     * @param {boolean} forceRerender - Forcer le re-rendu des conteneurs existants.
+     * @returns {Array<Object>} Conteneurs à traiter.
+     */
     function collectAndPrepareContainers(forceRerender) {
         var targets = [];
         var preElements = document.querySelectorAll("pre.mermaid");
@@ -292,6 +396,14 @@
         return targets;
     }
 
+    /**
+     * Rend un seul nœud Mermaid (source) et insère le SVG.
+     *
+     * @param {Object} container - Conteneur du diagramme.
+     * @param {string} source - Source Mermaid (code du bloc <pre>).
+     * @param {boolean} useElk - Utiliser le layout ELK si disponible.
+     * @returns {Promise<boolean>} True si le rendu a réussi.
+     */
     async function renderSingleNode(container, source, useElk) {
         initMermaidConfig(useElk);
         var id = "outiiil-mermaid-" + (++svgIdCounter);
@@ -304,6 +416,12 @@
         return true;
     }
 
+    /**
+     * Rend tous les conteneurs préparés (les rendus concurrents sont annulés par un compteur de séquence).
+     *
+     * @param {boolean} forceRerender - Forcer le re-rendu de tous les conteneurs.
+     * @returns {Promise<void>}
+     */
     async function renderMermaid(forceRerender) {
         if (typeof mermaid === "undefined") return;
         var mySeq = ++renderSeq;
@@ -347,6 +465,11 @@
         }
     }
 
+    /**
+     * Observe le changement de thème (data-md-color-scheme) et re-render au changement.
+     *
+     * @returns {void}
+     */
     function bindThemeObserver() {
         if (themeObserverBound || !document.body || typeof MutationObserver === "undefined") return;
         themeObserverBound = true;
@@ -361,6 +484,11 @@
         observer.observe(document.body, { attributes: true, attributeFilter: ["data-md-color-scheme"] });
     }
 
+    /**
+     * Démarre le rendu initial des diagrammes et l'observateur de thème.
+     *
+     * @returns {void}
+     */
     function start() {
         bindThemeObserver();
         renderMermaid(false);
