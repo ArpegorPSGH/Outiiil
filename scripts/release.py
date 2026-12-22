@@ -69,13 +69,16 @@ def _normalize_server_constants(data):
     return data
 
 
-def verifier_socle_a_changer(version):
+def verifier_socle_a_changer(version, ref_remote_url=None):
     """Détermine si le socle (manifest + background.js + bridge.js + icons,
     HORS numéro de version) a changé depuis la dernière release GitHub.
 
     La source de référence est l'artefact de la dernière release (le zip
     `Outiiil-vX.Y.zip`), pas le code sur la branche release : c'est cet artefact
     qui définit ce qui a été release.
+
+    Si `ref_remote_url` est fourni, le dépôt de référence est extrait de cette URL
+    (sinon depuis `origin`, avec repli sur le dépôt principal).
 
     Retourne (a_changer, reason, latest_version). Un simple bump de version ne
     déclenche pas une nouvelle archive zip / release GitHub. En l'absence de
@@ -84,12 +87,12 @@ def verifier_socle_a_changer(version):
     """
     owner, repo = None, None
     try:
-        remote_url = rc.get_remote_url()
+        remote_url = ref_remote_url or rc.get_remote_url()
         owner, repo = rc.get_repo_owner_repo(remote_url)
     except (Exception, SystemExit):
         pass
-    owner = owner or 'ArpegorPSGH'
-    repo = repo or 'Outiiil'
+    owner = owner or rc.UPSTREAM_OWNER
+    repo = repo or rc.UPSTREAM_REPO
 
     api_url = f'https://api.github.com/repos/{owner}/{repo}/releases/latest'
     zip_url = None
@@ -228,7 +231,9 @@ def evaluer_conditions_release(version, remote_url=None, branch_release=BRANCH_R
     Cette fonction est partagée entre `release.py` et `test_prod.py` afin que
     le pré-déploiement utilise exactement les mêmes références de comparaison.
     """
-    socle_a_changer, raison_socle, latest_version = verifier_socle_a_changer(version)
+    socle_a_changer, raison_socle, latest_version = verifier_socle_a_changer(
+        version, ref_remote_url=remote_url
+    )
     push_info = rc.get_release_branch_push_info(remote_url, branch_release)
 
     issues = []
@@ -415,8 +420,8 @@ def main():
     # 7. Publication de la Release GitHub (uniquement si le socle a changé / absence de release)
     if socle_a_changer:
         owner, repo = rc.get_repo_owner_repo(remote_url)
-        owner = owner or "ArpegorPSGH"
-        repo = repo or "Outiiil"
+        owner = owner or rc.UPSTREAM_OWNER
+        repo = repo or rc.UPSTREAM_REPO
         rc.publish_github_release(
             owner, repo, tag_name, zip_dest_path,
             title=f"Outiiil {version}",

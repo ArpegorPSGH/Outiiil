@@ -453,17 +453,34 @@ Tests exécutés : **tous les tests dev** ([5.1.1](#511-tests-statiques-et-build
 
 #### 5.3.1 Prérequis
 
-1. Disposez d'un dépôt GitHub secondaire (par défaut `Outiiil-test`) appartenant au même propriétaire que `origin`, avec **GitHub Pages** activé sur sa branche `test`.
+1. Disposez d'un dépôt GitHub secondaire sur votre compte (par défaut `Outiiil-test`) avec **GitHub Pages** activé sur sa branche `test`.
 2. Assurez-vous que toutes vos modifications sont commitées (état Git propre) — sinon utilisez `--no-commit-check` uniquement pour des essais locaux ponctuels.
-3. Vérifiez que les dépendances et les tests dev passent (`python scripts/install_deps.py --check` via [`scripts/install_deps.py`](../scripts/install_deps.py), tests statiques, unitaires et DOM), et que l'outil `gh` (GitHub CLI) est authentifié pour publier automatiquement la release.
+3. Vérifiez que les dépendances et les tests dev passent (`python scripts/install_deps.py --check` via [`scripts/install_deps.py`](../scripts/install_deps.py), tests statiques, unitaires et DOM), et que l'outil `gh` (GitHub CLI) est authentifié sur votre compte afin de détecter automatiquement le propriétaire cible (sinon précisez `--test-owner`) et de publier les releases de test.
 
-#### 5.3.2 Lancement de [`scripts/test_prod.py`](../scripts/test_prod.py)
+#### 5.3.2 Configurer un dépôt de pré-déploiement
+
+[`scripts/test_prod.py`](../scripts/test_prod.py) détermine le propriétaire du dépôt de test dans cet ordre : option `--test-owner`, puis compte GitHub authentifié via `gh` CLI (`gh api user`), puis repli sur le propriétaire du remote `origin`. Un contributeur peut donc **conserver son clone direct du dépôt principal (`origin = ArpegorPSGH/Outiiil`)** sans avoir à remplacer `origin` par un fork, et déployer directement vers son propre dépôt de test :
+
+1. **Cloner le dépôt principal (ou conserver votre clone/fork actuel) :** aucun changement de remote `origin` n'est nécessaire (`origin` peut rester sur `https://github.com/ArpegorPSGH/Outiiil.git`).
+2. **Authentifier Git et GitHub CLI :** vérifiez que `git push` et `gh` (`gh auth login`) sont authentifiés sur votre compte `<votre-compte>`. Grâce à `gh`, le script détecte automatiquement `<votre-compte>` sans option supplémentaire (sinon, passez `--test-owner <votre-compte>`).
+3. **Créer le dépôt secondaire de test :** sous `<votre-compte>`, créez un dépôt GitHub nommé `Outiiil-test` par défaut (ou un autre nom passé via `--test-repo`). Gardez-le **public** si vous utilisez GitHub Free afin de pouvoir activer GitHub Pages et charger `dist/` sans authentification.
+   - *Alternative sans second dépôt :* si vous avez déjà un fork `<votre-compte>/Outiiil`, vous pouvez réutiliser une branche `test` dédiée dessus avec `python scripts/test_prod.py --test-repo Outiiil --test-branch test`.
+4. **Initialiser la branche de déploiement puis activer GitHub Pages :**
+   - Lancez une première fois `python scripts/test_prod.py` (cf. [section 5.3.3](#533-lancement-de-scriptstest_prodpy)) : si la branche `test` (ou celle passée via `--test-branch`) n'existe pas encore sur `<votre-compte>/Outiiil-test`, le script la crée automatiquement en branche orpheline et y pousse `dist/`, `doc/` et `.nojekyll`.
+   - Dans les paramètres GitHub du dépôt de test (*Settings → Pages → Build and deployment*), sélectionnez **Deploy from a branch**, choisissez la branche `test` et le dossier **`/ (root)`**, puis enregistrez.
+   - Vérifiez l'accès public à `https://<votre-compte>.github.io/Outiiil-test/dist/version.json` et `https://<votre-compte>.github.io/Outiiil-test/doc/` (ou relancez `python scripts/test_prod.py --verify`).
+5. **Comportement spécifique pour un contributeur :**
+   - **Référence de comparaison :** [`test_prod.py`](../scripts/test_prod.py) évalue toujours les conditions de release par rapport au dépôt principal **`ArpegorPSGH/Outiiil`** (`UPSTREAM_REMOTE_URL` dans [`scripts/lib/release_common.py`](../scripts/lib/release_common.py)), en lecture seule : la détection de changement de socle, la comparaison de version et l'historique du dernier push `release` reflètent donc l'état réel de la production. Si le `source_commit` de `ArpegorPSGH/Outiiil` est absent localement, [`get_release_branch_push_info()`](../scripts/lib/release_common.py) tente d'abord de le récupérer depuis le dépôt de référence (`git fetch --no-tags <remote> <source_commit>`, sans modifier vos branches locales) ; uniquement en cas d'échec, le script bascule sur la comparaison depuis le dernier tag local.
+   - **Constantes patchées automatiquement :** [`generate_zip_socle()`](../scripts/lib/release_common.py) patche `GITHUB_OWNER`, `DEV_MODE`, `BASE_UPDATE_URL`, `SOCLE_HASH`, `GITHUB_REPO`, `GITHUB_ZIP_PREFIX` et `DEPLOYED_BRANCH` avec le propriétaire cible résolu. La mise à jour du runtime, la documentation et les liens de release et de téléchargement du zip de test pointent donc bien vers `<votre-compte>/Outiiil-test`, sans modifier `SOCLE_HASH`.
+
+#### 5.3.3 Lancement de [`scripts/test_prod.py`](../scripts/test_prod.py)
 
 ```bash
 python scripts/test_prod.py --verify
 ```
 
 Options disponibles :
+- `--test-owner COMPTE` : propriétaire GitHub du dépôt de test (défaut : compte authentifié via `gh`, sinon propriétaire de `origin`).
 - `--test-repo NOM` : nom du dépôt secondaire pour GitHub Pages (défaut : `Outiiil-test`).
 - `--test-branch BRANCHE` : branche cible sur le dépôt secondaire (défaut : `test`).
 - `--test-version VERSION` : force une version de test (sinon générée au format Chrome-valide `<version_manifest>.<sha_int>`).
@@ -475,12 +492,12 @@ Le script exécute automatiquement :
 1. La comparaison (informative, non bloquante) avec la **dernière release GitHub** et le **dernier push sur la branche `release`** du dépôt principal `Outiiil` (en l'absence de release ou de push existant sur `Outiiil`, la release de test et le push sont tous deux effectués).
 2. Le build du runtime ([`build_bundle.py`](../scripts/lib/build_bundle.py)) avec la version de test et l'URL `https://<owner>.github.io/<test-repo>/dist/` pour le calcul de `socle_hash`, puis la vérification locale du hash SHA-256 de `dist/`.
 3. La génération complète de la documentation ([`scripts/build_docs.py`](../scripts/build_docs.py) `--full`) pointant vers `https://<owner>.github.io/<test-repo>/doc/`.
-4. La génération systématique de l'archive zip socle locale `Outiiil-test-<version_test>.zip` configurée avec `DEV_MODE = false`, `SOCLE_HASH` patché, `DEPLOYED_BRANCH = 'test'`, `GITHUB_REPO = '<test-repo>'`, `GITHUB_ZIP_PREFIX = 'Outiiil-test-'` et `BASE_UPDATE_URL` pointant vers le dépôt de test (l'archive est conservée à la racine pour installation manuelle).
+4. La génération systématique de l'archive zip socle locale `Outiiil-test-<version_test>.zip` configurée avec `DEV_MODE = false`, `SOCLE_HASH` patché, `DEPLOYED_BRANCH = 'test'`, `GITHUB_OWNER = '<owner>'`, `GITHUB_REPO = '<test-repo>'`, `GITHUB_ZIP_PREFIX = 'Outiiil-test-'` et `BASE_UPDATE_URL` pointant vers le dépôt de test (l'archive est conservée à la racine pour installation manuelle).
 5. Le déploiement (`push`) de `dist/` et `doc/` (avec `.nojekyll`) sur la branche `test` du dépôt secondaire, suivi de la vérification distante optionnelle (`--verify`).
 6. La création du tag Git `<version_test>` et la publication de la Release GitHub sur le dépôt secondaire (`Outiiil-test`) avec `Outiiil-test-<version_test>.zip` en asset, si le socle a changé par rapport à la dernière release d'`Outiiil` (ou si aucune release n'existe encore sur `Outiiil`). Sinon, le tag et la release de test sont sautés tout en conservant le zip local.
 7. Le nettoyage local de `dist/` (sauf `--keep-dist`) et un rapport informatif (non bloquant) des conditions spéciales de release.
 
-#### 5.3.3 Validation navigateur et suite E2E avant release
+#### 5.3.4 Validation navigateur et suite E2E avant release
 
 1. **Test manuel du socle de pré-déploiement :** extrayez `Outiiil-test-<version_test>.zip` et chargez-le dans les navigateurs supportés (voir [`documentation/installation.md`](installation.md)). Si un ancien socle était installé, supprimez/désactivez-le puis, sous Chromium, **désactivez puis réactivez** l'autorisation *Scripts utilisateurs* (cf. [`documentation/installation.md`](installation.md#étape-4--désactiver-puis-réactiver-les-scripts-utilisateurs)).
 2. **Suite E2E automatisée :** exécutez la suite E2E Playwright ([5.1.4](#514-tests-e2e-playwright)) sur l'ensemble des navigateurs supportés, puis relancez les tests d'analyse/DOM ([5.1.3](#513-tests-danalyse-et-dintégration-dom-jsdom)) sur le [`tests/.live-cache/`](../tests/.live-cache/) fraîchement capturé avant de procéder à la release.
@@ -501,7 +518,7 @@ Le script exécute automatiquement :
 #### 5.4.2 Déroulement de `python scripts/release.py`
 
 1. **Contrôle initial :** vérifie que Git est propre et lit la version cible dans [`manifest.json`](../manifest.json).
-2. **Vérification des conditions spéciales :** compare le socle local au zip de la dernière release GitHub et contrôle l'historique depuis le dernier push sur `release` (`source_commit` dans `dist/version.json` sur `origin/release`, avec repli sur le dernier tag). En l'absence de release ou de push existant, la release et le push sont effectués. Une confirmation interactive `[y/N]` est demandée si :
+2. **Vérification des conditions spéciales :** compare le socle local au zip de la dernière release GitHub et contrôle l'historique depuis le dernier push sur `release` (`source_commit` dans `dist/version.json` sur `origin/release`, récupéré si besoin via `git fetch --no-tags` depuis le dépôt de référence, avec repli sur le dernier tag local en cas d'échec). En l'absence de release ou de push existant, la release et le push sont effectués. Une confirmation interactive `[y/N]` est demandée si :
    - le **socle** ([`manifest.json`](../manifest.json), [`js/background.js`](../js/background.js), [`js/bridge.js`](../js/bridge.js), icônes — hors numéro de version et constantes serveur) a changé ou s'il n'existe encore aucune release GitHub ;
    - la version de [`manifest.json`](../manifest.json) est identique ou inférieure à la dernière release GitHub ou au dernier push sur `release` ;
    - aucun fichier (ou uniquement [`manifest.json`](../manifest.json)) n'a été modifié depuis le dernier push sur `release`.

@@ -31,15 +31,18 @@ Workflow :
  11. Nettoie dist/ localement (conserve le zip local pour installation manuelle).
 
 Prérequis :
-  - Un repo secondaire GitHub (ex: Outiiil-test) avec GitHub Pages activé sur
-    sa branche test. Créez-le une fois via l'interface GitHub.
-  - Le remote 'origin' doit pointer vers le repo principal (Outiiil).
-  - GitHub CLI (`gh`) authentifié pour publier automatiquement la release de test.
+  - Un repo secondaire GitHub sur votre compte (ex: Outiiil-test) avec GitHub Pages
+    activé sur sa branche test. Créez-le une fois via l'interface GitHub.
+  - Le remote 'origin' peut pointer directement vers le repo principal (Outiiil)
+    ou vers un fork.
+  - GitHub CLI (`gh`) authentifié pour détecter automatiquement votre compte GitHub
+    (sinon précisez `--test-owner`) et publier automatiquement la release de test.
 
 Usage :
   python scripts/test_prod.py [options]
 
 Options:
+  --test-owner COMPTE     Propriétaire GitHub du repo de test (default: compte gh, sinon origin)
   --test-repo NOM         Nom du repo secondaire pour le serving (default: Outiiil-test)
   --test-branch BRANCHE   Branche du repo secondaire pour dist/ (default: test)
   --test-version VERSION  Version de test manuelle (sinon, calculée depuis le SHA)
@@ -68,15 +71,18 @@ from release import BRANCH_RELEASE, evaluer_conditions_release
 def _report_release_conditions(prod_version, remote_url=None):
     """Évalue et affiche (sans bloquer) les conditions de release en prenant
     comme référence la dernière release et le dernier push sur la branche
-    `release` du dépôt principal Outiiil.
+    `release` du dépôt principal Outiiil (ou de `remote_url` si précisé).
     """
+    ref_remote = remote_url or rc.UPSTREAM_REMOTE_URL
+    ref_owner, ref_repo = rc.get_repo_owner_repo(ref_remote)
+    ref_label = f"{ref_owner}/{ref_repo}" if ref_owner and ref_repo else ref_remote
     print("\n" + "-" * 55)
-    print("  Vérification des conditions de release (référence : Outiiil)")
+    print(f"  Vérification des conditions de release (référence : {ref_label})")
     print("-" * 55)
 
     try:
         cond = evaluer_conditions_release(
-            prod_version, remote_url=remote_url, branch_release=BRANCH_RELEASE
+            prod_version, remote_url=ref_remote, branch_release=BRANCH_RELEASE
         )
     except Exception as e:
         # En pré-déploiement, une erreur réseau/API ne doit pas bloquer le test : on simule une release complète
@@ -89,7 +95,7 @@ def _report_release_conditions(prod_version, remote_url=None):
         }
 
     if not cond["push_info"].get("has_push"):
-        print(f"  [*] Aucun push existant sur '{BRANCH_RELEASE}' d'Outiiil : le push sera effectué.")
+        print(f"  [*] Aucun push existant sur '{BRANCH_RELEASE}' de {ref_label} : le push sera effectué.")
 
     issues = cond["issues"]
     if issues:
@@ -124,6 +130,8 @@ def main():
     parser = argparse.ArgumentParser(
         description="Test pré-déploiement : build + déploiement dist/ et doc/ + zip socle + release sur un repo de test.",
     )
+    parser.add_argument("--test-owner", default=None,
+                        help="Propriétaire GitHub du repo de test (default: compte gh authentifié, sinon origin)")
     parser.add_argument("--test-repo", default="Outiiil-test",
                         help="Nom du repo secondaire pour GitHub Pages (default: Outiiil-test)")
     parser.add_argument("--test-branch", default="test",
@@ -166,27 +174,44 @@ def main():
     print(f"[*] Version prod     : {prod_version}")
     print(f"[*] Version test     : {test_version}")
 
-    # 3. Extraire propriétaire/dépôt depuis origin pour cibler le dépôt secondaire de test
+    # 3. Déterminer le propriétaire du dépôt de test :
+    #    --test-owner > compte authentifié via gh > propriétaire de origin.
+    #    Permet aux contributeurs de garder origin sur ArpegorPSGH/Outiiil.
     remote_url = rc.get_remote_url()
-    owner, repo = rc.get_repo_owner_repo(remote_url)
-    if not owner or not repo:
-        print(f"Erreur : Impossible de parser le remote GitHub : {remote_url}", file=sys.stderr)
-        print("Assurez-vous que 'origin' pointe vers github.com.", file=sys.stderr)
-        sys.exit(1)
+    origin_owner, origin_repo = rc.get_repo_owner_repo(remote_url)
+    if args.test_owner:
+        owner = args.test_owner
+        owner_source = "--test-owner"
+    else:
+        gh_user = rc.get_gh_authenticated_user()
+        if gh_user:
+            owner = gh_user
+            owner_source = "gh CLI"
+        elif origin_owner:
+            owner = origin_owner
+            owner_source = "origin"
+        else:
+            print(f"Erreur : Impossible de déterminer le propriétaire GitHub du repo de test "
+                  f"(origin={remote_url}).", file=sys.stderr)
+            print("Authentifiez-vous avec 'gh auth login' ou précisez '--test-owner <compte>'.",
+                  file=sys.stderr)
+            sys.exit(1)
 
+    pages_owner = owner.lower()
     test_repo_name = args.test_repo
     test_remote_url = f"https://github.com/{owner}/{test_repo_name}.git"
-    test_github_pages_url = f"https://{owner}.github.io/{test_repo_name}/dist/"
-    test_doc_url = f"https://{owner}.github.io/{test_repo_name}/doc/"
+    test_github_pages_url = f"https://{pages_owner}.github.io/{test_repo_name}/dist/"
+    test_doc_url = f"https://{pages_owner}.github.io/{test_repo_name}/doc/"
 
-    print(f"[*] Repo principal  : {owner}/{repo}")
-    print(f"[*] Repo test       : {owner}/{test_repo_name}")
+    if origin_owner and origin_repo:
+        print(f"[*] Remote origin   : {origin_owner}/{origin_repo}")
+    print(f"[*] Repo test       : {owner}/{test_repo_name} (propriétaire via {owner_source})")
     print(f"[*] URL GitHub Pages: {test_github_pages_url}")
     print(f"[*] URL Doc test    : {test_doc_url}")
     print(f"[*] Branche dist    : {args.test_branch} (repo {test_repo_name})")
 
     # 4. Évaluer les conditions de release par rapport au dépôt principal Outiiil (informatif)
-    cond = _report_release_conditions(prod_version, remote_url=remote_url)
+    cond = _report_release_conditions(prod_version, remote_url=rc.UPSTREAM_REMOTE_URL)
     socle_a_changer = cond["socle_a_changer"]
     raison_socle = cond["raison_socle"]
 
@@ -214,6 +239,7 @@ def main():
             dev_mode=False,
             update_url=test_github_pages_url,
             zip_path=zip_dest_path,
+            github_owner=owner,
             github_repo=test_repo_name,
             zip_prefix="Outiiil-test-",
             branch=args.test_branch,

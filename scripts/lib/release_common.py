@@ -33,6 +33,11 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fil
 # URL de base de la documentation en ligne (prod par défaut, test pour test_prod.py)
 DEFAULT_DOC_URL = "https://arpegorpsgh.github.io/Outiiil/doc/"
 
+# Dépôt principal (source de référence pour la comparaison de pré-déploiement)
+UPSTREAM_OWNER = "ArpegorPSGH"
+UPSTREAM_REPO = "Outiiil"
+UPSTREAM_REMOTE_URL = f"https://github.com/{UPSTREAM_OWNER}/{UPSTREAM_REPO}.git"
+
 
 class ReleaseContext:
     """Contexte partagé entre prod (release.py) et test (test_prod.py)."""
@@ -224,6 +229,29 @@ def get_latest_github_release_version(owner, repo):
         return None, str(e)
 
 
+def get_gh_authenticated_user():
+    """Retourne le login GitHub du compte authentifié via `gh` CLI, ou None."""
+    if shutil.which("gh") is None:
+        return None
+    try:
+        res = subprocess.run(
+            ["gh", "api", "user", "--jq", ".login"],
+            cwd=BASE_DIR,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=15,
+        )
+        if res.returncode == 0:
+            login = res.stdout.strip()
+            return login or None
+    except Exception:
+        pass
+    return None
+
+
 def get_repo_owner_repo(remote_url):
     """Extrait (owner, repo) depuis une URL Git de remote.
     Gère https://github.com/owner/repo.git et git@github.com:owner/repo.git."""
@@ -300,8 +328,12 @@ def get_release_branch_push_info(remote_url=None, branch="release"):
     source_commit = version_data.get("source_commit")
     info["source_commit"] = source_commit
 
-    if source_commit:
+    if source_commit and re.fullmatch(r"[0-9a-fA-F]{7,40}", source_commit):
         obj_type = run_cmd(f"git cat-file -t {source_commit}", check=False)
+        if obj_type != "commit":
+            # Si le commit source est absent localement, tenter de le récupérer depuis le dépôt de référence
+            run_cmd(f'git fetch --no-tags "{remote}" {source_commit}', check=False)
+            obj_type = run_cmd(f"git cat-file -t {source_commit}", check=False)
         if obj_type == "commit":
             diff_out = run_cmd(f"git diff --name-only {source_commit}..HEAD", check=False)
             info["changed_files"] = [f.strip() for f in diff_out.splitlines() if f.strip()]
@@ -477,7 +509,7 @@ def compute_dist_sha256(ctx):
 #  Zip socle generation
 # --------------------------------------------------------------------------- #
 
-def generate_zip_socle(ctx, version, dev_mode, update_url, zip_path, github_repo=None, zip_prefix=None, branch=None):
+def generate_zip_socle(ctx, version, dev_mode, update_url, zip_path, github_owner=None, github_repo=None, zip_prefix=None, branch=None):
     """
     Génère l'archive zip du socle minimale pour l'installation.
 
@@ -493,6 +525,7 @@ def generate_zip_socle(ctx, version, dev_mode, update_url, zip_path, github_repo
         dev_mode     : bool — DEV_MODE dans background.js
         update_url   : str — BASE_UPDATE_URL dans background.js
         zip_path     : str — chemin de destination du zip
+        github_owner : str or None — propriétaire GitHub (default: None = keep source 'ArpegorPSGH')
         github_repo  : str or None — repo GitHub (default: None = keep source 'Outiiil')
         zip_prefix   : str or None — préfixe du nom de fichier zip (default: None = keep 'Outiiil-v')
         branch       : str or None — nom de la branche déployée (DEPLOYED_BRANCH dans background.js)
@@ -546,8 +579,14 @@ def generate_zip_socle(ctx, version, dev_mode, update_url, zip_path, github_repo
         bg_code,
     )
 
-    # Patch GitHub repo + zip prefix so the "blocked" toast buttons point to
-    # the correct releases/downloads for the target environment (test vs prod).
+    # Patch GitHub owner + repo + zip prefix so the "blocked" toast buttons point to
+    # the correct releases/downloads for the target environment (test vs prod, fork vs upstream).
+    if github_owner is not None:
+        bg_code = re.sub(
+            r"const GITHUB_OWNER\s*=\s*['\"][^'\"]*['\"];",
+            f"const GITHUB_OWNER = '{github_owner}';",
+            bg_code,
+        )
     if github_repo is not None:
         bg_code = bg_code.replace(
             "const GITHUB_REPO = 'Outiiil';",
